@@ -116,7 +116,7 @@ fn base64_encode_matches_known_vectors() {
     assert_eq!(base64_encode(b"f"), "Zg==");
     assert_eq!(base64_encode(b"fo"), "Zm8=");
     assert_eq!(base64_encode(b"foo"), "Zm9v");
-    assert_eq!(base64_encode(b"Orvix"), "QmFyZVdlYg==");
+    assert_eq!(base64_encode(b"Orvix"), "T3J2aXg=");
 }
 
 #[test]

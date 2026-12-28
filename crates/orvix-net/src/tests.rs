@@ -437,7 +437,7 @@ fn file_and_data_urls() {
     assert_eq!(d1.content_type, "text/html");
 
     let d2 = client
-        .get("data:text/plain;charset=utf-8;base64,QmFyZVdlYg==")
+        .get("data:text/plain;charset=utf-8;base64,T3J2aXg=")
         .unwrap();
     assert_eq!(d2.text(), "Orvix");
     assert_eq!(d2.content_type, "text/plain;charset=utf-8");
