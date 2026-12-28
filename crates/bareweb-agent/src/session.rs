@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use bareweb_dom::{
     apply_styles_subtree, apply_styles_with_compiled, build_form_submission,
-    build_snapshot_with_options, compile_stylesheet, extract_selector_content,
+    build_snapshot_with_options, compile_stylesheet, extract_links_only, extract_selector_content,
     extract_structured_data, format_agent_snapshot, is_spa_shell, parse_html, resolve_url,
     set_input_value, CompiledStylesheet, Document, ExtractOptions, NodeId, NodeKind, PageSnapshot,
 };
@@ -500,6 +500,20 @@ impl BrowserSession {
     /// Returns true if the loaded DOM looks like an empty client-rendered SPA shell.
     pub fn is_spa_shell(&self) -> bool {
         self.doc.as_ref().map(is_spa_shell).unwrap_or(false)
+    }
+
+    /// Fast-path link extraction directly from the DOM (works even with `navigate_no_snapshot`).
+    pub fn links_only(&self) -> Vec<(String, String)> {
+        let Some(doc) = self.doc.as_ref() else {
+            return Vec::new();
+        };
+        let base = self.effective_base_url();
+        extract_links_only(doc, &base, self.main_only)
+    }
+
+    /// Returns the document `<title>` directly from the DOM (works without a built snapshot).
+    pub fn document_title(&self) -> String {
+        self.doc.as_ref().map(|d| d.title()).unwrap_or_default()
     }
 
     /// Extracts `(text, markdown)` exclusively from DOM nodes matching `selector`.

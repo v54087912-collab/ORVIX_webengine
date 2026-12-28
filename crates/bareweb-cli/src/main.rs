@@ -8,13 +8,15 @@ mod term;
 
 use std::collections::{HashSet, VecDeque};
 use std::env;
+use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::process;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Condvar, Mutex,
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use args::{parse_args, usage_text, Mode, Options};
 use bareweb_agent::{
@@ -185,6 +187,90 @@ fn emit_stream_output(writer: &std::sync::Mutex<io::Stdout>, chunk: &str) -> Res
         .map_err(|e| format!("failed to flush stdout: {}", e))
 }
 
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn url_to_md_filename(url: &str) -> String {
+    let stripped = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url);
+    let mut slug = String::with_capacity(64);
+    let mut prev_us = false;
+    for ch in stripped.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            prev_us = false;
+        } else if !prev_us && !slug.is_empty() {
+            slug.push('_');
+            prev_us = true;
+        }
+        if slug.len() >= 64 {
+            break;
+        }
+    }
+    while slug.ends_with('_') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        slug.push_str("page");
+    }
+    let h = fnv1a_64(url.as_bytes());
+    format!("{}_{:016x}.md", slug, h)
+}
+
+fn save_page_to_out_dir(
+    out_dir: &str,
+    session: &BrowserSession,
+    opts: &Options,
+    jsonl_line: &str,
+) {
+    let dir = Path::new(out_dir);
+    if fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let url = &session.current_url;
+    let title = session.document_title().replace('\n', " ").replace('"', "'");
+    let raw_md = match opts.selector.as_deref() {
+        Some(sel) => session.extract_selector(sel).1,
+        None => session
+            .snapshot
+            .as_ref()
+            .map(|s| s.markdown.clone())
+            .unwrap_or_default(),
+    };
+    let md = match opts.max_chars {
+        Some(n) => bareweb_dom::truncate_to_chars(&raw_md, n),
+        None => raw_md,
+    };
+    let fname = url_to_md_filename(url);
+    let doc = format!(
+        "---\nurl: \"{}\"\ntitle: \"{}\"\nstatus: {}\n---\n\n{}\n",
+        url.replace('"', "'"),
+        title,
+        session.current_status,
+        md.trim_end()
+    );
+    let _ = fs::write(dir.join(fname), doc);
+    if !jsonl_line.is_empty() {
+        static INDEX_LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+        let _guard = INDEX_LOCK.get_or_init(|| Mutex::new(())).lock();
+        if let Ok(mut f) = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("index.jsonl"))
+        {
+            let _ = f.write_all(jsonl_line.as_bytes());
+        }
+    }
+}
+
 fn process_one_url(
     session: &mut BrowserSession,
     js_fallback: &mut Option<BrowserSession>,
@@ -193,51 +279,86 @@ fn process_one_url(
     url: &str,
     keep_going: bool,
 ) -> Result<String, String> {
+    if opts.delay_ms > 0 {
+        std::thread::sleep(Duration::from_millis(opts.delay_ms));
+    }
+    let dom_only_fast =
+        (opts.selector.is_some() || format == args::DumpFormat::Links) && !opts.js_auto;
     let t0 = Instant::now();
-    match session.navigate(url) {
-        Ok(_) => {
-            if opts.js_auto && session.is_spa_shell() {
-                if js_fallback.is_none() {
-                    if let Ok(s) = build_session_with_options(opts, false, true) {
-                        *js_fallback = Some(s);
-                    }
-                }
-                if let Some(js_sess) = js_fallback.as_mut() {
-                    if js_sess.navigate(url).is_ok() {
-                        let elapsed_ms = t0.elapsed().as_millis() as u64;
-                        let dump_opts = DumpOptions {
-                            max_chars: opts.max_chars,
-                            elapsed_ms: Some(elapsed_ms),
-                            selector: opts.selector.as_deref(),
-                            chunk_size: opts.chunk_size,
-                            js_fallback_used: true,
-                        };
-                        return format_dump_with_options(js_sess, format, &dump_opts);
-                    }
-                }
+    let max_attempts = opts.retries + 1;
+    let mut last_err = None;
+    for attempt in 1..=max_attempts {
+        let nav_res = if dom_only_fast {
+            session.navigate_no_snapshot(url)
+        } else {
+            session.navigate(url).map(|_| ())
+        };
+        match nav_res {
+            Ok(()) => {
+                last_err = None;
+                break;
             }
-            let elapsed_ms = t0.elapsed().as_millis() as u64;
-            let dump_opts = DumpOptions {
-                max_chars: opts.max_chars,
-                elapsed_ms: Some(elapsed_ms),
-                selector: opts.selector.as_deref(),
-                chunk_size: opts.chunk_size,
-                js_fallback_used: false,
-            };
-            format_dump_with_options(session, format, &dump_opts)
-        }
-        Err(e) => {
-            let elapsed_ms = t0.elapsed().as_millis() as u64;
-            if format == args::DumpFormat::Jsonl {
-                Ok(format_jsonl_error(url, &e.to_string(), elapsed_ms))
-            } else if keep_going {
-                eprintln!("bareweb: warning: failed to load '{}': {}", url, e);
-                Ok(String::new())
-            } else {
-                Err(format!("failed to load '{}': {}", url, e))
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < max_attempts {
+                    let backoff_ms = 150u64
+                        .saturating_mul(1u64 << (attempt - 1).min(4))
+                        .min(2000);
+                    std::thread::sleep(Duration::from_millis(backoff_ms));
+                }
             }
         }
     }
+
+    if let Some(e) = last_err {
+        let elapsed_ms = t0.elapsed().as_millis() as u64;
+        if format == args::DumpFormat::Jsonl {
+            return Ok(format_jsonl_error(url, &e.to_string(), elapsed_ms));
+        } else if keep_going {
+            eprintln!("bareweb: warning: failed to load '{}': {}", url, e);
+            return Ok(String::new());
+        } else {
+            return Err(format!("failed to load '{}': {}", url, e));
+        }
+    }
+
+    let mut active_js = false;
+    if opts.js_auto && session.is_spa_shell() {
+        if js_fallback.is_none() {
+            if let Ok(s) = build_session_with_options(opts, false, true) {
+                *js_fallback = Some(s);
+            }
+        }
+        if let Some(js_sess) = js_fallback.as_mut() {
+            if js_sess.navigate(url).is_ok() {
+                active_js = true;
+            }
+        }
+    }
+
+    let active_session = if active_js {
+        js_fallback.as_mut().unwrap()
+    } else {
+        session
+    };
+    let elapsed_ms = t0.elapsed().as_millis() as u64;
+    let dump_opts = DumpOptions {
+        max_chars: opts.max_chars,
+        elapsed_ms: Some(elapsed_ms),
+        selector: opts.selector.as_deref(),
+        chunk_size: opts.chunk_size,
+        js_fallback_used: active_js,
+    };
+    let out = format_dump_with_options(active_session, format, &dump_opts)?;
+    if let Some(ref out_dir) = opts.out_dir {
+        let idx_line = if format == args::DumpFormat::Jsonl || format == args::DumpFormat::Data {
+            out.as_str()
+        } else {
+            ""
+        };
+        save_page_to_out_dir(out_dir, active_session, opts, idx_line);
+    }
+    Ok(out)
 }
 
 fn normalize_crawl_url(raw: &str) -> Option<String> {
@@ -408,24 +529,22 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
                     }
 
                     let discovered: Vec<String> = if depth < opts.crawl_depth {
-                        session
-                            .snapshot
-                            .as_ref()
-                            .map(|snap| {
-                                snap.links
-                                    .iter()
-                                    .filter_map(|(_, href)| normalize_crawl_url(href))
-                                    .filter(|next| {
-                                        extract_host(next)
-                                            .map(|h| {
-                                                host_allowed(&seed_host, &h, opts.allow_subdomains)
-                                            })
-                                            .unwrap_or(false)
-                                            && url_matches_filters(next, &opts)
+                        let raw_links: Vec<(String, String)> = match session.snapshot.as_ref() {
+                            Some(snap) => snap.links.clone(),
+                            None => session.links_only(),
+                        };
+                        raw_links
+                            .into_iter()
+                            .filter_map(|(_, href)| normalize_crawl_url(&href))
+                            .filter(|next| {
+                                extract_host(next)
+                                    .map(|h| {
+                                        host_allowed(&seed_host, &h, opts.allow_subdomains)
                                     })
-                                    .collect()
+                                    .unwrap_or(false)
+                                    && url_matches_filters(next, &opts)
                             })
-                            .unwrap_or_default()
+                            .collect()
                     } else {
                         Vec::new()
                     };

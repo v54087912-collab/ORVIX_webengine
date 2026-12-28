@@ -214,11 +214,23 @@ pub fn format_dump_with_options(
             Ok(s)
         }
         DumpFormat::Links => {
-            let snap = session
-                .snapshot
-                .as_ref()
-                .ok_or_else(|| "no page loaded".to_string())?;
-            Ok(format_links(snap))
+            if session.doc.is_none() {
+                return Err("no page loaded".to_string());
+            }
+            let links = session.links_only();
+            if links.is_empty() {
+                return Ok("(no links)\n".to_string());
+            }
+            let mut out = String::new();
+            for (idx, (text, href)) in links.iter().enumerate() {
+                let label = text.trim();
+                if label.is_empty() {
+                    out.push_str(&format!("[{}] {}\n", idx + 1, href));
+                } else {
+                    out.push_str(&format!("[{}] {} -> {}\n", idx + 1, label, href));
+                }
+            }
+            Ok(out)
         }
         DumpFormat::Json => {
             if session.snapshot.is_none() {
@@ -227,7 +239,7 @@ pub fn format_dump_with_options(
             Ok(format!("{}\n", stringify(&session.snapshot_json())))
         }
         DumpFormat::Data | DumpFormat::Jsonl => {
-            if session.snapshot.is_none() {
+            if session.snapshot.is_none() && (opts.selector.is_none() || session.doc.is_none()) {
                 return Err("no page loaded".to_string());
             }
             let obj = build_ai_record(session, opts);
@@ -240,15 +252,20 @@ pub fn format_dump_with_options(
 /// with extracted markdown, optional selector filtering, and RAG chunks.
 pub fn build_ai_record(session: &BrowserSession, opts: &DumpOptions<'_>) -> JsonValue {
     let meta = session.structured_data_json();
-    let (title, raw_md, links_count) = match session.snapshot.as_ref() {
-        Some(snap) => {
-            let md = match opts.selector {
-                Some(sel) => session.extract_selector(sel).1,
-                None => snap.markdown.clone(),
-            };
-            (snap.title.clone(), md, snap.links.len())
+    let (title, raw_md, links_count) = match opts.selector {
+        Some(sel) => {
+            let md = session.extract_selector(sel).1;
+            let lc = session
+                .snapshot
+                .as_ref()
+                .map(|s| s.links.len())
+                .unwrap_or_else(|| session.links_only().len());
+            (session.document_title(), md, lc)
         }
-        None => (String::new(), String::new(), 0),
+        None => match session.snapshot.as_ref() {
+            Some(snap) => (snap.title.clone(), snap.markdown.clone(), snap.links.len()),
+            None => (session.document_title(), String::new(), 0),
+        },
     };
     let markdown = match opts.max_chars {
         Some(n) => truncate_to_chars(&raw_md, n),

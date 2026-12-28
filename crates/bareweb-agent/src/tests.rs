@@ -1155,3 +1155,22 @@ fn ai_profile_skips_css_cascade_and_restyles_lazily_on_layout() {
         .unwrap();
     assert!(session.is_spa_shell());
 }
+
+#[test]
+fn dom_only_fast_path_works_without_snapshot() {
+    let mut cfg = SessionConfig::for_profile(RuntimeProfile::Ai);
+    cfg.keep_history = false;
+    let mut session = BrowserSession::new(cfg);
+    session
+        .navigate_no_snapshot(
+            "data:text/html,<head><title>Fast Title</title></head><body><main><p>Body text long enough for main content extraction to succeed cleanly.</p><p class='price'>$77</p><a href='https://example.org/next'>Next Link</a></main><nav><a href='https://example.org/skip'>Skip</a></nav></body>",
+        )
+        .unwrap();
+    assert!(session.snapshot.is_none(), "navigate_no_snapshot must not build snapshot");
+    assert_eq!(session.document_title(), "Fast Title");
+    let links = session.links_only();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].1, "https://example.org/next");
+    let (sel_text, _) = session.extract_selector(".price");
+    assert!(sel_text.contains("$77"));
+}

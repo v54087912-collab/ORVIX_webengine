@@ -87,6 +87,9 @@ pub struct Options {
     pub include_patterns: Vec<String>,
     pub exclude_patterns: Vec<String>,
     pub show_progress: bool,
+    pub retries: usize,
+    pub delay_ms: u64,
+    pub out_dir: Option<String>,
     pub read_stdin: bool,
     pub dedup: bool,
     pub keep_going: bool,
@@ -131,6 +134,9 @@ impl Options {
             include_patterns: Vec::new(),
             exclude_patterns: Vec::new(),
             show_progress: false,
+            retries: 0,
+            delay_ms: 0,
+            out_dir: None,
             read_stdin: false,
             dedup: false,
             keep_going: false,
@@ -276,6 +282,39 @@ where
             }
             "--allow-subdomains" => opts.allow_subdomains = true,
             "--progress" => opts.show_progress = true,
+            "--retries" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--retries requires a retry count (0..=10)".to_string())?;
+                let n: usize = val
+                    .parse()
+                    .map_err(|_| format!("invalid --retries value '{}'", val))?;
+                if n > 10 {
+                    return Err("--retries must be between 0 and 10".to_string());
+                }
+                opts.retries = n;
+                i += 1;
+            }
+            "--delay-ms" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--delay-ms requires milliseconds".to_string())?;
+                let ms: u64 = val
+                    .parse()
+                    .map_err(|_| format!("invalid --delay-ms value '{}'", val))?;
+                opts.delay_ms = ms;
+                i += 1;
+            }
+            "--out-dir" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--out-dir requires a directory path".to_string())?;
+                if val.is_empty() {
+                    return Err("--out-dir path must not be empty".to_string());
+                }
+                opts.out_dir = Some(val.clone());
+                i += 1;
+            }
             "--include" => {
                 let val = args
                     .get(i + 1)
@@ -559,6 +598,27 @@ where
                             js_override = Some(false);
                         }
                         "--selector" => opts.selector = Some(v.to_string()),
+                        "--retries" => {
+                            let n: usize = v
+                                .parse()
+                                .map_err(|_| format!("invalid --retries value '{}'", v))?;
+                            if n > 10 {
+                                return Err("--retries must be between 0 and 10".to_string());
+                            }
+                            opts.retries = n;
+                        }
+                        "--delay-ms" => {
+                            let ms: u64 = v
+                                .parse()
+                                .map_err(|_| format!("invalid --delay-ms value '{}'", v))?;
+                            opts.delay_ms = ms;
+                        }
+                        "--out-dir" => {
+                            if v.is_empty() {
+                                return Err("--out-dir path must not be empty".to_string());
+                            }
+                            opts.out_dir = Some(v.to_string());
+                        }
                         "--include" => {
                             if v.is_empty() {
                                 return Err("--include pattern must not be empty".to_string());
@@ -874,6 +934,9 @@ MODES:
   --include <substr>       Only crawl/sitemap URLs containing <substr> (repeatable)
   --exclude <substr>       Skip crawl/sitemap URLs containing <substr> (repeatable)
   --progress               Print live crawl progress (pages/s, ok/err, RSS) to stderr
+  --retries <N>            Retry failed fetches with exponential backoff (0..=10, default 0)
+  --delay-ms <ms>          Polite per-worker delay between page fetches (default: 0)
+  --out-dir <dir>          Save each scraped page as a clean .md file (+ index.jsonl)
   -j, --jobs <N>           Parallel page workers for multi-URL --dump (1..=64, default 1)
   --screenshot <path> <url> Render the page viewport to .png or .ppm (no chrome bar)
                            Default build: 8x16 bitmap font and [img: alt] placeholders
@@ -1449,5 +1512,39 @@ mod tests {
         assert!(parse_args(["sitemap", "https://a", "https://b"]).is_err());
         assert!(parse_args(["crawl", "https://a", "--include", ""]).is_err());
         assert!(parse_args(["crawl", "https://a", "--exclude="]).is_err());
+    }
+
+    #[test]
+    fn parse_retries_delay_and_out_dir_flags() {
+        let cfg = parse_args([
+            "crawl",
+            "https://example.org",
+            "--retries",
+            "3",
+            "--delay-ms",
+            "50",
+            "--out-dir",
+            "./scraped",
+        ])
+        .unwrap();
+        assert_eq!(cfg.options.retries, 3);
+        assert_eq!(cfg.options.delay_ms, 50);
+        assert_eq!(cfg.options.out_dir.as_deref(), Some("./scraped"));
+
+        let eq = parse_args([
+            "get",
+            "https://example.org",
+            "--retries=2",
+            "--delay-ms=25",
+            "--out-dir=/tmp/out",
+        ])
+        .unwrap();
+        assert_eq!(eq.options.retries, 2);
+        assert_eq!(eq.options.delay_ms, 25);
+        assert_eq!(eq.options.out_dir.as_deref(), Some("/tmp/out"));
+
+        assert!(parse_args(["get", "https://x", "--retries", "11"]).is_err());
+        assert!(parse_args(["get", "https://x", "--delay-ms", "bad"]).is_err());
+        assert!(parse_args(["get", "https://x", "--out-dir", ""]).is_err());
     }
 }

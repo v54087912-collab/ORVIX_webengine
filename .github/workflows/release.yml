@@ -183,7 +183,11 @@ jobs:
             curl -fsSL https://github.com/openssl/openssl/releases/download/openssl-3.4.0/openssl-3.4.0.tar.gz | tar -xz -C "$SRC"
             pushd "$SRC/openssl-3.4.0"
             export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
-            ./Configure android-arm64 -D__ANDROID_API__="$API" no-shared no-tests --prefix="$PREFIX"
+            ./Configure android-arm64 -D__ANDROID_API__="$API" no-shared no-tests \
+              no-legacy no-cms no-ocsp no-ts no-srp no-psk no-idea no-rc2 no-rc4 no-rc5 \
+              no-bf no-cast no-seed no-camellia no-aria no-sm2 no-sm3 no-sm4 no-whirlpool \
+              no-ripemd no-md4 no-mdc2 no-comp no-engine no-dso \
+              --prefix="$PREFIX"
             make -j"$(nproc)" build_libs
             make install_dev
             popd
@@ -323,20 +327,31 @@ jobs:
             echo "=== Building bareweb for x86_64-pc-windows-gnu ==="
             cargo build --release --target x86_64-pc-windows-gnu
             cp target/x86_64-pc-windows-gnu/release/bareweb.exe dist/bareweb-windows-x86_64.exe
-            ls -lh dist/
+            mkdir -p dist/dlls dist/portable
+            cp dist/bareweb-windows-x86_64.exe dist/portable/bareweb-windows-x86_64.exe
+            echo "=== Bundling MinGW runtime DLLs ==="
+            ldd dist/bareweb-windows-x86_64.exe | awk '/\/mingw64\/bin\// {print $3}' | sort -u | while read -r dll; do
+              if [ -f "$dll" ]; then
+                echo "  + $dll"
+                cp "$dll" dist/dlls/
+                cp "$dll" dist/portable/
+              fi
+            done
+            ls -lh dist/ dist/dlls/
           } 2>&1 | tee build-windows.log
 
-      - name: Post-build deep tests (Windows release binary)
-        if: always() && hashFiles('dist/bareweb-windows-x86_64.exe') != ''
-        shell: msys2 {0}
+      - name: Post-build deep tests (Windows portable bundle without /mingw64/bin on PATH)
+        if: always() && hashFiles('dist/portable/bareweb-windows-x86_64.exe') != ''
+        shell: pwsh
         run: |
-          set -euo pipefail
-          python3 .github/scripts/deep_test.py \
-            --platform windows-x86_64 \
-            --pre-log pre-test-windows.log \
-            --binary windows=dist/bareweb-windows-x86_64.exe \
-            --out result-windows-x86_64.md \
-            2>&1 | tee post-test-windows.log
+          $env:Path = ($env:Path -split ';' | Where-Object { $_ -notmatch 'msys64\\mingw64\\bin' }) -join ';'
+          python .github/scripts/deep_test.py `
+            --platform windows-x86_64 `
+            --pre-log pre-test-windows.log `
+            --binary windows=dist/portable/bareweb-windows-x86_64.exe `
+            --out result-windows-x86_64.md `
+            2>&1 | Tee-Object -FilePath post-test-windows.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Send Windows build ZIP & result.md to Telegram (after Linux & Android)
         if: success()
@@ -354,8 +369,10 @@ jobs:
             --log build-windows.log \
             --extra-log pre-test-windows.log \
             --extra-log post-test-windows.log \
+            --extra-dir dist/dlls \
             --file dist/bareweb-windows-x86_64.exe \
-            --raw-file result-windows-x86_64.md
+            --raw-file result-windows-x86_64.md \
+            --note "Portable bundle: runtime DLLs included inside ZIP (tested without /mingw64/bin on PATH)."
 
       - name: Send Windows error ZIP & result.md to Telegram (after Linux & Android)
         if: failure()

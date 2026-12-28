@@ -421,6 +421,40 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             assert len(pc_rows) == 2 and all(x.get("ok") for x in pc_rows), f"crawl rows={len(pc_rows)}"
             return "sitemap (-j 2) + parallel crawl (--include/--progress) OK"
 
+        def chk_out_dir_and_links():
+            out_dir = root / "md_export"
+            r_exp = subprocess.run(
+                [
+                    bin_str,
+                    "crawl",
+                    f"{base}/crawl/0.html",
+                    "--depth",
+                    "1",
+                    "--max-pages",
+                    "2",
+                    "--retries",
+                    "1",
+                    "--out-dir",
+                    str(out_dir),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_exp.returncode == 0, r_exp.stderr
+            mds = list(out_dir.glob("*.md"))
+            assert len(mds) >= 1 and (out_dir / "index.jsonl").exists(), f"md={len(mds)}"
+            assert mds[0].read_text(encoding="utf-8").startswith("---\nurl: \"")
+
+            r_links = subprocess.run(
+                [bin_str, "--profile", "ai", "--headless", "--dump", "links", f"{base}/crawl/0.html"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_links.returncode == 0 and "/article.html" in r_links.stdout, r_links.stdout[:200]
+            return f"--out-dir ({len(mds)} .md + index.jsonl) + links fast-path OK"
+
         for name, fn in [
             (f"{label}: version", chk_version),
             (f"{label}: help flags", chk_help),
@@ -431,6 +465,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             (f"{label}: short cmds (get/data/crawl) + --selector/--chunk", chk_short_subcommands_selector_chunk),
             (f"{label}: adaptive --js-auto SPA hydration", chk_js_auto),
             (f"{label}: sitemap + parallel crawl (-j 2, --include, --progress)", chk_sitemap_and_parallel_crawl),
+            (f"{label}: --out-dir export + --retries + links fast-path", chk_out_dir_and_links),
             (f"{label}: 100-page streaming JSONL crawl (-j 4)", chk_crawl_jsonl),
             (f"{label}: privacy HTTPS-only guard", chk_privacy_block),
             (f"{label}: PNG screenshot 800x480", chk_screenshot),

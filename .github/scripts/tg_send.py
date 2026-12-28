@@ -185,6 +185,7 @@ def main() -> int:
     parser.add_argument("--file", action="append", default=[], dest="files", help="Build output file to zip individually (repeatable)")
     parser.add_argument("--raw-file", action="append", default=[], dest="raw_files", help="File to send directly as-is without zipping (e.g. result.md)")
     parser.add_argument("--extra-log", action="append", default=[], dest="extra_logs", help="Additional log files to include inside error/build ZIPs")
+    parser.add_argument("--extra-dir", action="append", default=[], dest="extra_dirs", help="Directory whose files are bundled inside each build ZIP (e.g. Windows DLLs)")
     parser.add_argument("--apk-dir", action="append", default=[], dest="apk_dirs", help="Directory to scan recursively for *.apk files")
     parser.add_argument("--wait-job", action="append", default=[], dest="wait_jobs", help="Prior job name to wait for completion")
     parser.add_argument("--wait-timeout", type=int, default=1200, help="Seconds to wait for prior jobs")
@@ -212,6 +213,13 @@ def main() -> int:
     log_path = Path(args.log)
 
     extra_logs = [Path(p) for p in args.extra_logs if Path(p).exists() and Path(p).is_file()]
+    extra_dir_files: list[Path] = []
+    for raw_dir in args.extra_dirs:
+        d = Path(raw_dir)
+        if d.exists() and d.is_dir():
+            for child in sorted(d.iterdir()):
+                if child.is_file():
+                    extra_dir_files.append(child)
 
     def send_raw_files() -> None:
         for raw in args.raw_files:
@@ -293,6 +301,7 @@ def main() -> int:
         if log_path.exists():
             attach.append(log_path)
         attach.extend(extra_logs)
+        attach.extend(extra_dir_files)
         make_zip(zip_path, attach, extra_text=extra)
         caption = (
             f"BUILD OK [{idx}/{total}] | {args.platform} ({kind}) | {sha}\n"

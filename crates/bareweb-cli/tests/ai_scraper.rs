@@ -254,6 +254,57 @@ fn short_subcommands_selector_chunk_js_auto_and_crawl() {
     assert!(batch_lines.iter().any(|l| l.contains("\"ok\":true")));
     assert!(batch_lines.iter().any(|l| l.contains("\"ok\":false")));
 
+    // 6. `--out-dir` writes .md files with frontmatter + index.jsonl; `--dump links` fast path.
+    let out_dir = std::env::temp_dir().join(format!(
+        "bareweb_outdir_test_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let out_dir_str = out_dir.to_string_lossy().into_owned();
+    let export_out = Command::new(bin)
+        .args([
+            "crawl",
+            &format!("{base}/index.html"),
+            "--depth",
+            "1",
+            "--max-pages",
+            "2",
+            "--retries",
+            "1",
+            "--delay-ms",
+            "1",
+            "--out-dir",
+            &out_dir_str,
+        ])
+        .output()
+        .expect("run crawl --out-dir");
+    assert!(
+        export_out.status.success(),
+        "crawl --out-dir failed: {}",
+        String::from_utf8_lossy(&export_out.stderr)
+    );
+    let md_files: Vec<_> = std::fs::read_dir(&out_dir)
+        .expect("read out_dir")
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("md"))
+        .collect();
+    assert!(!md_files.is_empty(), "expected exported .md files");
+    let first_md = std::fs::read_to_string(md_files[0].path()).unwrap();
+    assert!(first_md.starts_with("---\nurl: \""));
+    assert!(out_dir.join("index.jsonl").exists());
+    let _ = std::fs::remove_dir_all(&out_dir);
+
+    let links_out = Command::new(bin)
+        .args(["--profile", "ai", "--dump", "links", &format!("{base}/index.html")])
+        .output()
+        .expect("run --dump links");
+    assert!(links_out.status.success());
+    let links_stdout = String::from_utf8_lossy(&links_out.stdout);
+    assert!(links_stdout.contains("/page2.html"));
+
     stop.store(true, Ordering::Relaxed);
     let _ = handle.join();
 }
