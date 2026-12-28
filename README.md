@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/orvix-logo.svg" alt="ORVIX Logo" width="88" height="88" />
+  <img src="docs/assets/orvix-logo.png" alt="ORVIX Logo" width="160" height="160" />
 </p>
 
 <h1 align="center">ORVIX</h1>
