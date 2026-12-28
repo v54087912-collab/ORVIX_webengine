@@ -10,12 +10,17 @@ use std::collections::{HashSet, VecDeque};
 use std::env;
 use std::io::{self, BufRead, Write};
 use std::process;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Condvar, Mutex,
+};
 use std::time::Instant;
 
 use args::{parse_args, usage_text, Mode, Options};
 use bareweb_agent::{
-    run_http_server, run_mcp_stdio_loop, run_stdio_loop, BrowserSession, SessionConfig,
+    read_rss_kb, run_http_server, run_mcp_stdio_loop, run_stdio_loop, BrowserSession, SessionConfig,
 };
+use bareweb_dom::extract_sitemap_urls;
 use interactive::run_interactive;
 use render::{
     format_dump_with_options, format_jsonl_error, format_stats, save_screenshot, DumpOptions,
@@ -122,6 +127,10 @@ fn run() -> Result<(), String> {
             }
         }
         Mode::Crawl { seed_url, format } => crawl_site(&cfg.options, &seed_url, format),
+        Mode::Sitemap {
+            sitemap_url,
+            format,
+        } => crawl_sitemap(&cfg.options, &sitemap_url, format),
         Mode::Screenshot { out_path, url } => {
             let mut session = build_session_with_history(&cfg.options, false)?;
             let nav_res = session.navigate_no_snapshot(&url);
@@ -280,47 +289,235 @@ fn host_allowed(seed_host: &str, cand_host: &str, allow_subdomains: bool) -> boo
         && cand_host.as_bytes()[cand_host.len() - seed_host.len() - 1] == b'.'
 }
 
+fn url_matches_filters(url: &str, opts: &Options) -> bool {
+    if opts.exclude_patterns.iter().any(|p| url.contains(p.as_str())) {
+        return false;
+    }
+    if !opts.include_patterns.is_empty()
+        && !opts.include_patterns.iter().any(|p| url.contains(p.as_str()))
+    {
+        return false;
+    }
+    true
+}
+
+fn print_progress(done: usize, total_hint: Option<usize>, ok: usize, err: usize, start: Instant) {
+    let secs = start.elapsed().as_secs_f64().max(0.001);
+    let rate = done as f64 / secs;
+    let rss_mb = read_rss_kb() as f64 / 1024.0;
+    match total_hint {
+        Some(total) => eprintln!(
+            "[{}/{}] {:.0} p/s | ok:{} err:{} | RSS:{:.1}MB",
+            done, total, rate, ok, err, rss_mb
+        ),
+        None => eprintln!(
+            "[{}] {:.0} p/s | ok:{} err:{} | RSS:{:.1}MB",
+            done, rate, ok, err, rss_mb
+        ),
+    }
+}
+
+struct CrawlState {
+    queue: VecDeque<(String, usize)>,
+    visited: HashSet<String>,
+    claimed: usize,
+    active: usize,
+    done: usize,
+    ok: usize,
+    err: usize,
+}
+
 fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Result<(), String> {
     let seed = normalize_crawl_url(seed_url)
         .ok_or_else(|| format!("invalid crawl seed URL '{}': expected http(s)://", seed_url))?;
     let seed_host = extract_host(&seed)
         .ok_or_else(|| format!("could not extract host from '{}'", seed))?;
 
-    let mut session = build_session_with_history(opts, false)?;
-    let mut js_fallback: Option<BrowserSession> = None;
-    let mut visited: HashSet<String> = HashSet::new();
-    let mut queue: VecDeque<(String, usize)> = VecDeque::new();
+    let jobs = opts.jobs.max(1).min(opts.max_pages.max(1));
+    let start = Instant::now();
+
+    let mut visited = HashSet::new();
+    let mut queue = VecDeque::new();
     visited.insert(seed.clone());
-    queue.push_back((seed, 0));
+    queue.push_back((seed, 0usize));
 
-    let stdout = io::stdout();
-    let mut out_lock = stdout.lock();
-    let mut crawled = 0usize;
+    let state = Arc::new((
+        Mutex::new(CrawlState {
+            queue,
+            visited,
+            claimed: 0,
+            active: 0,
+            done: 0,
+            ok: 0,
+            err: 0,
+        }),
+        Condvar::new(),
+    ));
+    let shared_dns = bareweb_agent::SharedDnsCache::default();
+    let shared_css = BrowserSession::new_shared_stylesheet_cache();
+    let stdout = Mutex::new(io::stdout());
 
-    while let Some((url, depth)) = queue.pop_front() {
-        if crawled >= opts.max_pages {
-            break;
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(jobs);
+        for _ in 0..jobs {
+            let opts = opts.clone();
+            let seed_host = seed_host.clone();
+            let state = Arc::clone(&state);
+            let dns = Arc::clone(&shared_dns);
+            let css = Arc::clone(&shared_css);
+            let stdout = &stdout;
+            handles.push(scope.spawn(move || {
+                let mut session = build_session_with_history(&opts, false)?;
+                let mut js_fallback: Option<BrowserSession> = None;
+                session.set_shared_caches(dns, css);
+                loop {
+                    let (url, depth) = {
+                        let (lock, cvar) = &*state;
+                        let mut st = lock
+                            .lock()
+                            .map_err(|_| "crawl state mutex poisoned".to_string())?;
+                        loop {
+                            if st.claimed >= opts.max_pages {
+                                return Ok::<_, String>(());
+                            }
+                            if let Some(item) = st.queue.pop_front() {
+                                st.claimed += 1;
+                                st.active += 1;
+                                break item;
+                            }
+                            if st.active == 0 {
+                                return Ok::<_, String>(());
+                            }
+                            st = cvar
+                                .wait(st)
+                                .map_err(|_| "crawl condvar mutex poisoned".to_string())?;
+                        }
+                    };
+
+                    let chunk = process_one_url(
+                        &mut session,
+                        &mut js_fallback,
+                        &opts,
+                        format,
+                        &url,
+                        true,
+                    )?;
+                    let page_ok = !chunk.contains("\"ok\":false");
+                    if !chunk.is_empty() {
+                        emit_stream_output(stdout, &chunk)?;
+                    }
+
+                    let discovered: Vec<String> = if depth < opts.crawl_depth {
+                        session
+                            .snapshot
+                            .as_ref()
+                            .map(|snap| {
+                                snap.links
+                                    .iter()
+                                    .filter_map(|(_, href)| normalize_crawl_url(href))
+                                    .filter(|next| {
+                                        extract_host(next)
+                                            .map(|h| {
+                                                host_allowed(&seed_host, &h, opts.allow_subdomains)
+                                            })
+                                            .unwrap_or(false)
+                                            && url_matches_filters(next, &opts)
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
+
+                    let progress_snapshot = {
+                        let (lock, cvar) = &*state;
+                        let mut st = lock
+                            .lock()
+                            .map_err(|_| "crawl state mutex poisoned".to_string())?;
+                        st.active = st.active.saturating_sub(1);
+                        st.done += 1;
+                        if page_ok {
+                            st.ok += 1;
+                        } else {
+                            st.err += 1;
+                        }
+                        for next_url in discovered {
+                            if st.visited.insert(next_url.clone()) {
+                                st.queue.push_back((next_url, depth + 1));
+                            }
+                        }
+                        cvar.notify_all();
+                        if opts.show_progress && (st.done % 10 == 0 || (st.active == 0 && st.queue.is_empty()) || st.done == opts.max_pages) {
+                            Some((st.done, st.ok, st.err))
+                        } else {
+                            None
+                        }
+                    };
+
+                    if let Some((done, ok, err)) = progress_snapshot {
+                        print_progress(done, Some(opts.max_pages), ok, err, start);
+                    }
+                }
+            }));
         }
-        crawled += 1;
-        let chunk =
-            process_one_url(&mut session, &mut js_fallback, opts, format, &url, true)?;
-        if !chunk.is_empty() {
-            out_lock
-                .write_all(chunk.as_bytes())
-                .map_err(|e| format!("failed to write stdout: {}", e))?;
-            out_lock
-                .flush()
-                .map_err(|e| format!("failed to flush stdout: {}", e))?;
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => return Err(e),
+                Err(_) => return Err("crawl worker panicked".to_string()),
+            }
         }
-        if depth < opts.crawl_depth {
-            if let Some(snap) = session.snapshot.as_ref() {
-                for (_, href) in &snap.links {
-                    if let Some(next_url) = normalize_crawl_url(href) {
-                        if let Some(h) = extract_host(&next_url) {
-                            if host_allowed(&seed_host, &h, opts.allow_subdomains)
-                                && visited.insert(next_url.clone())
-                            {
-                                queue.push_back((next_url, depth + 1));
+        Ok(())
+    })
+}
+
+fn crawl_sitemap(opts: &Options, sitemap_url: &str, format: args::DumpFormat) -> Result<(), String> {
+    const MAX_CHILD_SITEMAPS: usize = 16;
+    let mut session = build_session_with_history(opts, false)?;
+    let resp = session
+        .client
+        .get(sitemap_url)
+        .map_err(|e| format!("failed to fetch sitemap '{}': {}", sitemap_url, e))?;
+    let xml = String::from_utf8_lossy(&resp.body);
+    let initial_locs = extract_sitemap_urls(&xml);
+
+    let mut page_urls: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut child_sitemaps: Vec<String> = Vec::new();
+
+    for loc in initial_locs {
+        let trimmed = loc.split_once('#').map(|(u, _)| u).unwrap_or(&loc).trim();
+        let lower_path = trimmed
+            .split_once('?')
+            .map(|(u, _)| u)
+            .unwrap_or(trimmed)
+            .to_ascii_lowercase();
+        if lower_path.ends_with(".xml") && child_sitemaps.len() < MAX_CHILD_SITEMAPS {
+            child_sitemaps.push(trimmed.to_string());
+        } else if let Some(norm) = normalize_crawl_url(trimmed) {
+            if url_matches_filters(&norm, opts) && seen.insert(norm.clone()) {
+                page_urls.push(norm);
+                if page_urls.len() >= opts.max_pages {
+                    break;
+                }
+            }
+        }
+    }
+
+    if page_urls.len() < opts.max_pages {
+        for child_url in child_sitemaps {
+            if page_urls.len() >= opts.max_pages {
+                break;
+            }
+            if let Ok(child_resp) = session.client.get(&child_url) {
+                let child_xml = String::from_utf8_lossy(&child_resp.body);
+                for loc in extract_sitemap_urls(&child_xml) {
+                    if let Some(norm) = normalize_crawl_url(&loc) {
+                        if url_matches_filters(&norm, opts) && seen.insert(norm.clone()) {
+                            page_urls.push(norm);
+                            if page_urls.len() >= opts.max_pages {
+                                break;
                             }
                         }
                     }
@@ -329,10 +526,10 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
         }
     }
 
-    if opts.show_stats {
-        eprint!("{}", format_stats(&session));
+    if page_urls.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    dump_batch(opts, format, &page_urls, true)
 }
 
 fn dump_batch(
@@ -341,13 +538,16 @@ fn dump_batch(
     urls: &[String],
     keep_going: bool,
 ) -> Result<(), String> {
+    let start = Instant::now();
     let jobs = opts.jobs.max(1).min(urls.len());
     if jobs == 1 {
         let mut session = build_session_with_history(opts, false)?;
         let mut js_fallback: Option<BrowserSession> = None;
         let stdout = io::stdout();
         let mut out_lock = stdout.lock();
-        for url in urls {
+        let mut ok_count = 0usize;
+        let mut err_count = 0usize;
+        for (i, url) in urls.iter().enumerate() {
             let chunk = process_one_url(
                 &mut session,
                 &mut js_fallback,
@@ -356,6 +556,11 @@ fn dump_batch(
                 url,
                 keep_going,
             )?;
+            if chunk.contains("\"ok\":false") || chunk.is_empty() {
+                err_count += 1;
+            } else {
+                ok_count += 1;
+            }
             if !chunk.is_empty() {
                 out_lock
                     .write_all(chunk.as_bytes())
@@ -364,6 +569,10 @@ fn dump_batch(
                     .flush()
                     .map_err(|e| format!("failed to flush stdout: {}", e))?;
             }
+            let done = i + 1;
+            if opts.show_progress && (done % 10 == 0 || done == urls.len()) {
+                print_progress(done, Some(urls.len()), ok_count, err_count, start);
+            }
         }
         if opts.show_stats {
             eprint!("{}", format_stats(&session));
@@ -371,25 +580,31 @@ fn dump_batch(
         return Ok(());
     }
 
-    let next_idx = std::sync::atomic::AtomicUsize::new(0);
+    let next_idx = AtomicUsize::new(0);
+    let done_count = AtomicUsize::new(0);
+    let ok_count = AtomicUsize::new(0);
+    let err_count = AtomicUsize::new(0);
     let shared_dns = bareweb_agent::SharedDnsCache::default();
     let shared_css = BrowserSession::new_shared_stylesheet_cache();
-    let stdout = std::sync::Mutex::new(io::stdout());
+    let stdout = Mutex::new(io::stdout());
 
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(jobs);
         for _ in 0..jobs {
             let opts = opts.clone();
-            let dns = std::sync::Arc::clone(&shared_dns);
-            let css = std::sync::Arc::clone(&shared_css);
+            let dns = Arc::clone(&shared_dns);
+            let css = Arc::clone(&shared_css);
             let next_idx = &next_idx;
+            let done_count = &done_count;
+            let ok_count = &ok_count;
+            let err_count = &err_count;
             let stdout = &stdout;
             handles.push(scope.spawn(move || {
                 let mut session = build_session_with_history(&opts, false)?;
                 let mut js_fallback: Option<BrowserSession> = None;
                 session.set_shared_caches(dns, css);
                 loop {
-                    let idx = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let idx = next_idx.fetch_add(1, Ordering::Relaxed);
                     if idx >= urls.len() {
                         break;
                     }
@@ -402,8 +617,23 @@ fn dump_batch(
                         url,
                         keep_going,
                     )?;
+                    let is_err = chunk.contains("\"ok\":false") || chunk.is_empty();
                     if !chunk.is_empty() {
                         emit_stream_output(stdout, &chunk)?;
+                    }
+                    let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                    let ok = if is_err {
+                        ok_count.load(Ordering::Relaxed)
+                    } else {
+                        ok_count.fetch_add(1, Ordering::Relaxed) + 1
+                    };
+                    let err = if is_err {
+                        err_count.fetch_add(1, Ordering::Relaxed) + 1
+                    } else {
+                        err_count.load(Ordering::Relaxed)
+                    };
+                    if opts.show_progress && (done % 10 == 0 || done == urls.len()) {
+                        print_progress(done, Some(urls.len()), ok, err, start);
                     }
                 }
                 Ok::<_, String>(())

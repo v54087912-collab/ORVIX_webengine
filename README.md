@@ -68,6 +68,32 @@ bareweb file:///path/to/page.html
 
 In a TTY, single-key navigation is active (`b` back, `r` reload, `l` list links, `t` toggle text/markdown/agent view, `i` info/stats, `j`/`k`/arrows/space/`u` scroll, `q` quit). Type `g`, `c`, `f`, `s`, `p`, or a digit to enter a command line (`g <url>`, `c <ref>` click, `f <ref> <value>` fill, `s <ref>` submit, `p <file.png>` screenshot).
 
+### AI Scraping Quick Start (`--profile ai`)
+
+Ultra-fast, low-RAM mode designed for AI pipelines and RAG ingestion (skips external CSS and full CSS cascade, strips boilerplate `<nav>`/`<footer>`/`<aside>`, blocks trackers, extracts zero-JS metadata/JSON-LD/`__NEXT_DATA__`):
+
+```bash
+# Clean main-content Markdown (optional CSS selector, token budget, RAG chunks)
+bareweb get https://example.org
+bareweb get https://example.org --selector "main article" --max-tokens 1500
+bareweb data https://en.wikipedia.org/wiki/Rust_(programming_language) --chunk 1200
+
+# Adaptive JS: zero-JS first, boots QuickJS-ng only on detected SPA shells
+bareweb data https://example.org --js-auto
+
+# Parallel same-domain BFS crawl streaming JSONL (+ filters & live stderr progress)
+bareweb crawl https://docs.example.org --depth 2 --max-pages 100 -j 4 --include /docs/ --exclude /login --progress
+
+# XML sitemap / sitemap index crawler streaming JSONL
+bareweb sitemap https://example.org/sitemap.xml -j 4 --max-pages 200 --progress
+
+# Streaming JSONL batch crawl from stdin (dedup + per-URL error isolation, flat RAM)
+cat urls.txt | bareweb --profile ai --dump jsonl --stdin --dedup -j 8 --progress
+
+# Clean viewport screenshot shorthand
+bareweb shot https://example.org out.png --viewport 1280x720
+```
+
 ### Profiles
 
 ```bash
@@ -77,6 +103,9 @@ bareweb --profile compat https://example.org
 
 # privacy: HTTPS-only, tracker blocking, DNT/GPC, JavaScript off
 bareweb --profile privacy https://example.org
+
+# ai (scrape): zero-CSS fast mode, JS off, tracker blocking, main-content only
+bareweb --profile ai https://example.org
 ```
 
 Explicit flags (`--js`, `--no-js`, `--allow-http`, `--https-only`, `--block`, `--no-block`) override the selected profile.

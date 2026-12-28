@@ -67,6 +67,7 @@ pub enum Mode {
     Serve { addr: String, token: Option<String> },
     Mcp,
     Crawl { seed_url: String, format: DumpFormat },
+    Sitemap { sitemap_url: String, format: DumpFormat },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +84,9 @@ pub struct Options {
     pub crawl_depth: usize,
     pub max_pages: usize,
     pub allow_subdomains: bool,
+    pub include_patterns: Vec<String>,
+    pub exclude_patterns: Vec<String>,
+    pub show_progress: bool,
     pub read_stdin: bool,
     pub dedup: bool,
     pub keep_going: bool,
@@ -124,6 +128,9 @@ impl Options {
             crawl_depth: 1,
             max_pages: 50,
             allow_subdomains: false,
+            include_patterns: Vec::new(),
+            exclude_patterns: Vec::new(),
+            show_progress: false,
             read_stdin: false,
             dedup: false,
             keep_going: false,
@@ -268,6 +275,27 @@ where
                 i += 1;
             }
             "--allow-subdomains" => opts.allow_subdomains = true,
+            "--progress" => opts.show_progress = true,
+            "--include" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--include requires a URL substring pattern".to_string())?;
+                if val.is_empty() {
+                    return Err("--include pattern must not be empty".to_string());
+                }
+                opts.include_patterns.push(val.clone());
+                i += 1;
+            }
+            "--exclude" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--exclude requires a URL substring pattern".to_string())?;
+                if val.is_empty() {
+                    return Err("--exclude pattern must not be empty".to_string());
+                }
+                opts.exclude_patterns.push(val.clone());
+                i += 1;
+            }
             "--selector" => {
                 let val = args
                     .get(i + 1)
@@ -531,6 +559,18 @@ where
                             js_override = Some(false);
                         }
                         "--selector" => opts.selector = Some(v.to_string()),
+                        "--include" => {
+                            if v.is_empty() {
+                                return Err("--include pattern must not be empty".to_string());
+                            }
+                            opts.include_patterns.push(v.to_string());
+                        }
+                        "--exclude" => {
+                            if v.is_empty() {
+                                return Err("--exclude pattern must not be empty".to_string());
+                            }
+                            opts.exclude_patterns.push(v.to_string());
+                        }
                         "--chunk" => {
                             let n: usize = v
                                 .parse()
@@ -624,6 +664,10 @@ where
                 positional.remove(0);
                 (false, Some("crawl"))
             }
+            Some("sitemap") => {
+                positional.remove(0);
+                (false, Some("sitemap"))
+            }
             Some("shot") => {
                 positional.remove(0);
                 (false, Some("shot"))
@@ -637,7 +681,11 @@ where
         (false, None)
     };
 
-    if matches!(short_subcmd, Some("get") | Some("data") | Some("crawl")) && !profile_explicit {
+    if matches!(
+        short_subcmd,
+        Some("get") | Some("data") | Some("crawl") | Some("sitemap")
+    ) && !profile_explicit
+    {
         profile = RuntimeProfile::Ai;
     }
 
@@ -700,6 +748,15 @@ where
                 }
                 Mode::Crawl {
                     seed_url: positional.remove(0),
+                    format: DumpFormat::Jsonl,
+                }
+            }
+            "sitemap" => {
+                if positional.len() != 1 {
+                    return Err("sitemap requires exactly one sitemap XML <url>".to_string());
+                }
+                Mode::Sitemap {
+                    sitemap_url: positional.remove(0),
                     format: DumpFormat::Jsonl,
                 }
             }
@@ -779,7 +836,8 @@ USAGE:
   bareweb [OPTIONS] [url]
   bareweb get <url> [OPTIONS]
   bareweb data <url> [OPTIONS]
-  bareweb crawl <url> [--depth N] [--max-pages N] [OPTIONS]
+  bareweb crawl <url> [--depth N] [--max-pages N] [-j N] [OPTIONS]
+  bareweb sitemap <sitemap.xml-url> [--max-pages N] [-j N] [OPTIONS]
   bareweb shot <url> <out.png|out.ppm> [OPTIONS]
   bareweb --headless --dump [text|markdown|json|agent|links|data|jsonl] <url> [url...] [OPTIONS]
   bareweb --headless --dump markdown -j 4 <url> [url...] [OPTIONS]
@@ -791,7 +849,8 @@ USAGE:
 SHORT COMMANDS (AI-ready defaults):
   get <url>...             Clean main-content Markdown (--profile ai)
   data <url>...            Structured zero-JS JSON (meta, OG, JSON-LD, __NEXT_DATA__, md)
-  crawl <url>              Same-domain BFS crawler streaming JSONL (--depth, --max-pages)
+  crawl <url>              Same-domain parallel BFS crawler streaming JSONL
+  sitemap <url>            Parse XML sitemap (+ index) and stream-scrape URLs as JSONL
   shot <url> <out.png>     Clean viewport screenshot
 
 MODES:
@@ -812,6 +871,9 @@ MODES:
   --depth <N>              Max BFS link depth for `crawl` (0..=16, default: 1)
   --max-pages <N>          Max pages fetched by `crawl` (default: 50)
   --allow-subdomains       Allow `crawl` to follow subdomains of the seed host
+  --include <substr>       Only crawl/sitemap URLs containing <substr> (repeatable)
+  --exclude <substr>       Skip crawl/sitemap URLs containing <substr> (repeatable)
+  --progress               Print live crawl progress (pages/s, ok/err, RSS) to stderr
   -j, --jobs <N>           Parallel page workers for multi-URL --dump (1..=64, default 1)
   --screenshot <path> <url> Render the page viewport to .png or .ppm (no chrome bar)
                            Default build: 8x16 bitmap font and [img: alt] placeholders
@@ -1352,5 +1414,40 @@ mod tests {
         assert!(parse_args(["crawl", "https://a", "https://b"]).is_err());
         assert!(parse_args(["shot", "https://x"]).is_err());
         assert!(parse_args(["get"]).is_err());
+    }
+
+    #[test]
+    fn parse_sitemap_filters_and_progress_flags() {
+        let cfg = parse_args([
+            "sitemap",
+            "https://example.org/sitemap.xml",
+            "--include",
+            "/docs/",
+            "--exclude=/login",
+            "--progress",
+            "-j",
+            "4",
+            "--max-pages",
+            "20",
+        ])
+        .unwrap();
+        assert_eq!(cfg.options.profile, RuntimeProfile::Ai);
+        assert_eq!(cfg.options.include_patterns, vec!["/docs/"]);
+        assert_eq!(cfg.options.exclude_patterns, vec!["/login"]);
+        assert!(cfg.options.show_progress);
+        assert_eq!(cfg.options.jobs, 4);
+        assert_eq!(cfg.options.max_pages, 20);
+        assert_eq!(
+            cfg.mode,
+            Mode::Sitemap {
+                sitemap_url: "https://example.org/sitemap.xml".to_string(),
+                format: DumpFormat::Jsonl
+            }
+        );
+
+        assert!(parse_args(["sitemap"]).is_err());
+        assert!(parse_args(["sitemap", "https://a", "https://b"]).is_err());
+        assert!(parse_args(["crawl", "https://a", "--include", ""]).is_err());
+        assert!(parse_args(["crawl", "https://a", "--exclude="]).is_err());
     }
 }

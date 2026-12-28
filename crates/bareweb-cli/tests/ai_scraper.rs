@@ -50,6 +50,7 @@ fn start_test_server() -> (String, Arc<AtomicBool>, thread::JoinHandle<()>) {
                                 "<p>Primary body content paragraph two with additional details for chunk splitting.</p>",
                                 "<p>Primary body content paragraph three with closing remarks for the test suite.</p>",
                                 "<a href=\"/page2.html\">Next Page</a> ",
+                                "<a href=\"/skip-me.html\">Skip Page</a> ",
                                 "<a href=\"/logo.png\">Logo Asset</a> ",
                                 "<a href=\"https://external.invalid/out\">External</a>",
                                 "</main><footer>FOOTER_NOISE</footer></body></html>"
@@ -59,6 +60,21 @@ fn start_test_server() -> (String, Arc<AtomicBool>, thread::JoinHandle<()>) {
                             "200 OK",
                             "text/html",
                             "<!doctype html><html><head><title>Page 2</title></head><body><main><h1>Second Page</h1><p>Content reached via BFS crawl link.</p></main></body></html>",
+                        ),
+                        "/skip-me.html" => (
+                            "200 OK",
+                            "text/html",
+                            "<!doctype html><html><head><title>Skip</title></head><body><main><h1>SKIPPED_PAGE</h1></main></body></html>",
+                        ),
+                        "/sitemap.xml" => (
+                            "200 OK",
+                            "application/xml",
+                            "<?xml version=\"1.0\"?><sitemapindex><sitemap><loc>__BASE__/sitemap-pages.xml</loc></sitemap></sitemapindex>",
+                        ),
+                        "/sitemap-pages.xml" => (
+                            "200 OK",
+                            "application/xml",
+                            "<?xml version=\"1.0\"?><urlset><!-- <url><loc>__BASE__/skip-me.html</loc></url> --><url><loc>__BASE__/index.html</loc></url><url><loc><![CDATA[__BASE__/page2.html]]></loc></url></urlset>",
                         ),
                         "/spa.html" => (
                             "200 OK",
@@ -72,9 +88,10 @@ fn start_test_server() -> (String, Arc<AtomicBool>, thread::JoinHandle<()>) {
                         ),
                     };
 
+                    let rendered_body = body.replace("__BASE__", &format!("http://{addr}"));
                     let resp = format!(
-                        "HTTP/1.1 {status}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
+                        "HTTP/1.1 {status}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{rendered_body}",
+                        rendered_body.len()
                     );
                     let _ = stream.write_all(resp.as_bytes());
                 }
@@ -140,7 +157,7 @@ fn short_subcommands_selector_chunk_js_auto_and_crawl() {
     assert!(spa_stdout.contains("\"js_used\":true"));
     assert!(spa_stdout.contains("HYDRATED_OK"));
 
-    // 4. `crawl`: same-domain BFS follows /page2.html, skips /logo.png & external host.
+    // 4. Parallel `crawl -j 2 --include /page --exclude /skip --progress`.
     let crawl_out = Command::new(bin)
         .args([
             "crawl",
@@ -149,6 +166,13 @@ fn short_subcommands_selector_chunk_js_auto_and_crawl() {
             "1",
             "--max-pages",
             "5",
+            "-j",
+            "2",
+            "--include",
+            "/page",
+            "--exclude",
+            "/skip",
+            "--progress",
         ])
         .output()
         .expect("run bareweb crawl");
@@ -157,6 +181,8 @@ fn short_subcommands_selector_chunk_js_auto_and_crawl() {
         "crawl failed: {}",
         String::from_utf8_lossy(&crawl_out.stderr)
     );
+    let crawl_stderr = String::from_utf8_lossy(&crawl_out.stderr);
+    assert!(crawl_stderr.contains("p/s"), "expected progress output on stderr, got: {crawl_stderr}");
     let crawl_lines: Vec<&str> = std::str::from_utf8(&crawl_out.stdout)
         .unwrap()
         .lines()
@@ -165,6 +191,34 @@ fn short_subcommands_selector_chunk_js_auto_and_crawl() {
     assert_eq!(crawl_lines.len(), 2, "expected index + page2 only, got {:?}", crawl_lines);
     assert!(crawl_lines.iter().any(|l| l.contains("Main Title")));
     assert!(crawl_lines.iter().any(|l| l.contains("Second Page")));
+    assert!(!crawl_lines.iter().any(|l| l.contains("SKIPPED_PAGE")));
+
+    // 4b. `sitemap` with sitemap index + CDATA + comment skip.
+    let sm_out = Command::new(bin)
+        .args([
+            "sitemap",
+            &format!("{base}/sitemap.xml"),
+            "-j",
+            "2",
+            "--max-pages",
+            "5",
+            "--progress",
+        ])
+        .output()
+        .expect("run bareweb sitemap");
+    assert!(
+        sm_out.status.success(),
+        "sitemap failed: {}",
+        String::from_utf8_lossy(&sm_out.stderr)
+    );
+    let sm_lines: Vec<&str> = std::str::from_utf8(&sm_out.stdout)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    assert_eq!(sm_lines.len(), 2, "expected 2 sitemap pages, got {:?}", sm_lines);
+    assert!(sm_lines.iter().any(|l| l.contains("Main Title")));
+    assert!(sm_lines.iter().any(|l| l.contains("Second Page")));
 
     // 5. Streaming JSONL `--stdin --dedup -j 2` with error isolation.
     let mut child = Command::new(bin)

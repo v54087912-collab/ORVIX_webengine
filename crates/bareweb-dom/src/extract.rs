@@ -378,6 +378,137 @@ pub fn chunk_markdown(md: &str, max_chars: usize) -> Vec<String> {
     chunks
 }
 
+/// Extracts all `<loc>...</loc>` URLs from an XML sitemap or sitemap index.
+/// Handles XML comments, CDATA sections, and standard XML entities (`&amp;`, etc.).
+pub fn extract_sitemap_urls(xml: &str) -> Vec<String> {
+    let mut urls: Vec<String> = Vec::new();
+    let mut rest = xml;
+    while !rest.is_empty() {
+        // Skip XML comments so commented-out `<loc>` entries are ignored.
+        if let Some(comment_pos) = rest.find("<!--") {
+            let loc_pos = find_ascii_ci(rest, "<loc");
+            if loc_pos.map(|lp| comment_pos < lp).unwrap_or(true) {
+                rest = match rest[comment_pos + 4..].find("-->") {
+                    Some(end) => &rest[comment_pos + 4 + end + 3..],
+                    None => break,
+                };
+                continue;
+            }
+        }
+        let Some(open_start) = find_ascii_ci(rest, "<loc") else {
+            break;
+        };
+        let after_tag = &rest[open_start + 4..];
+        let Some(first_ch) = after_tag.as_bytes().first().copied() else {
+            break;
+        };
+        if !matches!(first_ch, b'>' | b' ' | b'\t' | b'\r' | b'\n') {
+            rest = after_tag;
+            continue;
+        }
+        let Some(gt) = after_tag.find('>') else {
+            break;
+        };
+        let inner_start = &after_tag[gt + 1..];
+        let Some(close_pos) = find_ascii_ci(inner_start, "</loc>") else {
+            break;
+        };
+        let raw_inner = inner_start[..close_pos].trim();
+        let un_cdata = raw_inner
+            .strip_prefix("<![CDATA[")
+            .and_then(|s| s.strip_suffix("]]>"))
+            .unwrap_or(raw_inner)
+            .trim();
+        let decoded = unescape_xml_entities(un_cdata);
+        if !decoded.is_empty() {
+            urls.push(decoded);
+        }
+        rest = &inner_start[close_pos + 6..];
+    }
+    urls
+}
+
+fn find_ascii_ci(haystack: &str, needle_lower: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return None;
+    }
+    for i in 0..=(h.len() - n.len()) {
+        let mut matched = true;
+        for j in 0..n.len() {
+            if h[i + j].to_ascii_lowercase() != n[j] {
+                matched = false;
+                break;
+            }
+        }
+        if matched {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn unescape_xml_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+}
+
+/// Fast-path link extractor that skips building full text, markdown, elements, and forms.
+pub fn extract_links_only(
+    doc: &Document,
+    base_url: &str,
+    main_only: bool,
+) -> Vec<(String, String)> {
+    let effective_base = match doc.base_url() {
+        Some(ref b) => resolve_url(base_url, b),
+        None => base_url.to_string(),
+    };
+    let root_id = if main_only {
+        find_main_content_root(doc).unwrap_or(doc.root)
+    } else {
+        doc.root
+    };
+    let mut links = Vec::new();
+    let mut stack = vec![root_id];
+    while let Some(id) = stack.pop() {
+        if is_hidden_node(doc, id) || (main_only && is_boilerplate_node(doc, id)) {
+            continue;
+        }
+        let Some(node) = doc.get(id) else {
+            continue;
+        };
+        if let NodeKind::Element { tag, .. } = &node.kind {
+            if tag == "a" {
+                if let Some(href) = doc.attr(id, "href") {
+                    let resolved = resolve_url(&effective_base, href);
+                    let raw_text = collapse_whitespace(&doc.text_content(id));
+                    let label = if raw_text.is_empty() {
+                        doc.attr(id, "aria-label")
+                            .or_else(|| doc.attr(id, "title"))
+                            .unwrap_or("")
+                            .to_string()
+                    } else {
+                        raw_text
+                    };
+                    links.push((label, resolved));
+                }
+                continue;
+            }
+        }
+        for &child in doc.children(id).iter().rev() {
+            stack.push(child);
+        }
+    }
+    links
+}
+
 /// Extracts clean `(text, markdown)` exclusively from elements matching `selector`.
 pub fn extract_selector_content(
     doc: &Document,
@@ -1843,5 +1974,40 @@ mod tests {
         for c in &chunks {
             assert!(c.chars().count() <= 25, "chunk too long: {}", c.chars().count());
         }
+    }
+
+    #[test]
+    fn extracts_sitemap_urls_and_links_only() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+          <!-- <url><loc>https://example.org/ignored</loc></url> -->
+          <url><loc>https://example.org/a?x=1&amp;y=2</loc></url>
+          <url><loc><![CDATA[https://example.org/b]]></loc></url>
+          <url><LOC>https://example.org/c</LOC></url>
+        </urlset>"#;
+        let urls = extract_sitemap_urls(xml);
+        assert_eq!(
+            urls,
+            vec![
+                "https://example.org/a?x=1&y=2",
+                "https://example.org/b",
+                "https://example.org/c",
+            ]
+        );
+
+        let doc = parse_html(
+            r#"<html><body>
+                <nav><a href="/nav">Nav</a></nav>
+                <main>
+                    <p>Main article body with plenty of content so main_only selects this element directly.</p>
+                    <a href="/next.html">Next</a>
+                    <a href="/hidden" style="display:none">Hidden</a>
+                </main>
+            </body></html>"#,
+        );
+        let links = extract_links_only(&doc, "https://example.org/start/", true);
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].0, "Next");
+        assert_eq!(links[0].1, "https://example.org/next.html");
     }
 }

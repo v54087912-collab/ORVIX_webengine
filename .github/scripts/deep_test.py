@@ -134,6 +134,13 @@ body { margin: 0; background: #0f172a; color: #f8fafc; font-family: sans-serif; 
             f"<!doctype html><html><head><title>Page {i}</title></head><body><h1>Page {i}</h1>{block}</body></html>\n",
             encoding="utf-8",
         )
+    (root / "sitemap.xml").write_text(
+        "<?xml version='1.0'?><urlset>"
+        "<url><loc>__BASE__/article.html</loc></url>"
+        "<url><loc><![CDATA[__BASE__/structured.html]]></loc></url>"
+        "</urlset>\n",
+        encoding="utf-8",
+    )
 
 
 def run_check(name: str, fn) -> dict:
@@ -373,6 +380,47 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             assert obj.get("js_used") is True and "HYDRATED_OK" in obj.get("markdown", ""), r.stdout[:300]
             return "SPA auto-detected and hydrated via QuickJS-ng"
 
+        def chk_sitemap_and_parallel_crawl():
+            sm_path = root / "sitemap.xml"
+            sm_path.write_text(
+                sm_path.read_text(encoding="utf-8").replace("__BASE__", base),
+                encoding="utf-8",
+            )
+            r_sm = subprocess.run(
+                [bin_str, "sitemap", f"{base}/sitemap.xml", "-j", "2", "--max-pages", "5", "--progress"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_sm.returncode == 0, r_sm.stderr
+            sm_rows = [json.loads(line) for line in r_sm.stdout.strip().splitlines() if line.strip()]
+            assert len(sm_rows) == 2 and all(x.get("ok") for x in sm_rows), f"sitemap rows={len(sm_rows)}"
+            assert "p/s" in r_sm.stderr, f"missing progress output: {r_sm.stderr}"
+
+            r_pc = subprocess.run(
+                [
+                    bin_str,
+                    "crawl",
+                    f"{base}/crawl/0.html",
+                    "--depth",
+                    "1",
+                    "--max-pages",
+                    "4",
+                    "-j",
+                    "2",
+                    "--include",
+                    "/article",
+                    "--progress",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_pc.returncode == 0, r_pc.stderr
+            pc_rows = [json.loads(line) for line in r_pc.stdout.strip().splitlines() if line.strip()]
+            assert len(pc_rows) == 2 and all(x.get("ok") for x in pc_rows), f"crawl rows={len(pc_rows)}"
+            return "sitemap (-j 2) + parallel crawl (--include/--progress) OK"
+
         for name, fn in [
             (f"{label}: version", chk_version),
             (f"{label}: help flags", chk_help),
@@ -382,6 +430,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             (f"{label}: SPA shell + --max-tokens budget", chk_spa_and_budget),
             (f"{label}: short cmds (get/data/crawl) + --selector/--chunk", chk_short_subcommands_selector_chunk),
             (f"{label}: adaptive --js-auto SPA hydration", chk_js_auto),
+            (f"{label}: sitemap + parallel crawl (-j 2, --include, --progress)", chk_sitemap_and_parallel_crawl),
             (f"{label}: 100-page streaming JSONL crawl (-j 4)", chk_crawl_jsonl),
             (f"{label}: privacy HTTPS-only guard", chk_privacy_block),
             (f"{label}: PNG screenshot 800x480", chk_screenshot),
