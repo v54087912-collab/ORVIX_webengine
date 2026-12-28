@@ -1,0 +1,7 @@
+name = "orvix"
+pages_build_output_dir = "site"
+compatibility_date = "2025-01-01"
+
+# For Cloudflare Workers Static Assets (optional alternative to Pages):
+# [assets]
+# directory = "./site"
