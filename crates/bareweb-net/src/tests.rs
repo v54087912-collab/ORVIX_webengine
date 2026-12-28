@@ -424,6 +424,14 @@ fn file_and_data_urls() {
 
     assert!(client.get("file:///nonexistent/bareweb_missing.html").is_err());
 
+    let win_drive = Url::parse(r"file://D:\a\webengine\calculator.html").unwrap();
+    assert_eq!(win_drive.scheme, "file");
+    assert_eq!(win_drive.path, "D:/a/webengine/calculator.html");
+    let win_verbatim = Url::parse(r"file://\\?\D:\a\webengine\calculator.html").unwrap();
+    assert_eq!(win_verbatim.scheme, "file");
+    assert_eq!(win_verbatim.path, "D:/a/webengine/calculator.html");
+    assert!(win_verbatim.query.is_none());
+
     let d1 = client.get("data:text/html,%3Ch1%3EHello%3C%2Fh1%3E").unwrap();
     assert_eq!(d1.text(), "<h1>Hello</h1>");
     assert_eq!(d1.content_type, "text/html");

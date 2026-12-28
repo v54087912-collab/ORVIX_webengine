@@ -63,11 +63,12 @@ impl Url {
         if scheme == "file" {
             let after_slashes = rest.strip_prefix("//").unwrap_or(rest);
             let (before_frag, fragment) = split_fragment(after_slashes);
-            let (before_query, query) = split_query(before_frag);
-            let stripped_verbatim = before_query
+            // Strip Windows verbatim prefix BEFORE split_query, because `\\?\` contains `?`.
+            let cleaned_after = before_frag
                 .strip_prefix(r"\\?\")
-                .or_else(|| before_query.strip_prefix("//?/"))
-                .unwrap_or(before_query);
+                .or_else(|| before_frag.strip_prefix("//?/"))
+                .unwrap_or(before_frag);
+            let (before_query, query) = split_query(cleaned_after);
             let is_win_drive = |p: &str| {
                 let b = p.as_bytes();
                 b.len() >= 3
@@ -75,8 +76,8 @@ impl Url {
                     && b[1] == b':'
                     && (b[2] == b'\\' || b[2] == b'/')
             };
-            let (host, path) = if is_win_drive(stripped_verbatim) {
-                (String::new(), stripped_verbatim.replace('\\', "/"))
+            let (host, path) = if is_win_drive(before_query) {
+                (String::new(), before_query.replace('\\', "/"))
             } else if before_query.starts_with('/') {
                 (String::new(), before_query.to_string())
             } else if let Some(slash) = before_query.find('/') {
