@@ -2,18 +2,17 @@
 
 ORVIX is a minimal, privacy-first, AI-native web browser and headless web-scraping engine written in Rust (edition 2021) with **zero crates.io dependencies**. All six workspace crates (`orvix-net`, `orvix-dom`, `orvix-layout`, `orvix-js`, `orvix-agent`, `orvix-cli`) use pure Rust `std`, system TLS/compression libraries (`OpenSSL`, `zlib`, `brotli`), and a vendored MIT-licensed QuickJS-ng `v0.18.0` C core.
 
-Website: https://v54087912-collab.github.io/webengine/
-Docs: https://v54087912-collab.github.io/webengine/docs/
-Repository: https://github.com/v54087912-collab/webengine
+Docs: `/docs/`
+Concise index: `/llms.txt`
+Distribution: Private prebuilt releases (Linux x86_64, Windows x86_64 portable, Android AArch64)
 License: MIT OR Apache-2.0
 
-## 1. Verified Performance (GitHub Actions CI)
+## 1. Verified Performance
 - Linux x86_64 (visual): 3,065,656 bytes (2.92 MiB), 1.4 MB zipped
 - Windows x86_64: 3,062,272 bytes (2.92 MiB), 1.4 MB zipped (portable bundle with MinGW runtime DLLs)
 - Android AArch64: ELF64 PIE stripped native binary (static OpenSSL 3.4 + zlib + brotli + QuickJS-ng)
 - AI Mode RSS (Linux): 5.6 MB (default) / 6.5 MB (visual)
 - 100-page streaming JSONL crawl (`-j 4`, dedup + error isolation): 34.5 ms (**2,897 pages/sec**)
-- Test suite: Linux 386/386 pre-build + 30/30 post-build PASS; Windows 190/190 pre-build + 15/15 post-build PASS
 
 ## 2. Short Commands (AI-Ready Defaults)
 All of `get`, `data`, `crawl`, and `sitemap` automatically select `--profile ai`:
@@ -116,4 +115,4 @@ Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `ex
 - **How does `--js-auto` work?** ORVIX parses HTML with zero JS first. Only if it detects an empty client-rendered SPA shell (`<div id="root">`, `<div id="__next">`, etc. with minimal text and `<script>` tags) does it boot sandboxed QuickJS-ng for that page.
 - **Does ORVIX write cookies or browsing history to disk?** No. Everything stays strictly in memory.
 - **Does Windows need MSYS2 installed?** No. The release ZIP bundles the required MinGW runtime DLLs and is tested with `/mingw64/bin` removed from `PATH`.
-- **Does ORVIX have an Android APK?** Not yet — it builds as a native `aarch64-linux-android` CLI binary for Termux/ADB, and CI automatically zips and delivers any `*.apk` if added later.
+- **Does ORVIX have an Android APK?** Not yet — it builds as a native `aarch64-linux-android` CLI binary for Termux/ADB.

@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://v54087912-collab.github.io/webengine/sitemap.xml
+Sitemap: /sitemap.xml

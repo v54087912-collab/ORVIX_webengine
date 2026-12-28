@@ -10,7 +10,6 @@
   <meta property="og:title" content="ORVIX Documentation — CLI, AI Scraping, MCP &amp; Architecture">
   <meta property="og:description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, parallel crawl, sitemap, JSONL schema, 18-tool MCP server, and FAQs.">
   <meta property="og:type" content="article">
-  <meta property="og:url" content="https://v54087912-collab.github.io/webengine/docs/">
   <meta property="og:image" content="../assets/og-preview.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
@@ -25,9 +24,8 @@
   <link rel="icon" type="image/png" sizes="64x64" href="../assets/favicon-64.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
   <link rel="manifest" href="../site.webmanifest">
-  <link rel="canonical" href="https://v54087912-collab.github.io/webengine/docs/">
   <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
-  <link rel="stylesheet" href="../assets/style.css?v=3">
+  <link rel="stylesheet" href="../assets/style.css?v=4">
 </head>
 <body>
   <header class="site-nav">
@@ -44,7 +42,7 @@
         <a class="active" href="./">Docs</a>
         <a href="../llms.txt">llms.txt</a>
         <a href="../llms-full.txt">llms-full.txt</a>
-        <a class="nav-cta" href="https://github.com/v54087912-collab/webengine">GitHub</a>
+        <a class="nav-cta" href="./">Docs</a>
       </nav>
     </div>
   </header>
@@ -115,12 +113,10 @@ orvix --version</pre>
       </div>
 
       <h2 id="build-source">Build from Source</h2>
+      <p>From the private ORVIX source workspace (requires Rust stable + OpenSSL, zlib, and brotli dev headers):</p>
       <div class="code-wrap">
         <button class="copy-btn">Copy</button>
-        <pre>git clone https://github.com/v54087912-collab/webengine.git
-cd webengine
-
-# Default build (bitmap font, compact image placeholders)
+        <pre># Default build (bitmap font, compact image placeholders)
 cargo build --release
 
 # Visual build (FreeType/Fontconfig system fonts + PNG/JPEG/optional WebP)
@@ -283,7 +279,7 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
       <h3>Windows says a DLL is missing</h3>
       <p>Make sure you extracted <em>all</em> files from the release ZIP into the same folder so <code>orvix.exe</code> can load its bundled MinGW runtime DLLs.</p>
       <h3>Where can I inspect full CI verification results?</h3>
-      <p>Every GitHub Actions run runs pre-build <code>cargo test --workspace</code> and post-build runtime checks via <code>deep_test.py</code>, generating <code>result-&lt;platform&gt;.md</code> for Linux, Windows, and Android.</p>
+      <p>Every automated CI run executes pre-build <code>cargo test --workspace</code> and post-build runtime checks via <code>deep_test.py</code>, generating <code>result-&lt;platform&gt;.md</code> for Linux, Windows, and Android.</p>
     </article>
   </div>
 
@@ -298,11 +294,10 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
         <a href="../llms.txt">llms.txt</a>
         <a href="../llms-full.txt">llms-full.txt</a>
         <a href="../sitemap.xml">sitemap.xml</a>
-        <a href="https://github.com/v54087912-collab/webengine">GitHub</a>
       </div>
     </div>
   </footer>
 
-  <script src="../assets/app.js?v=3"></script>
+  <script src="../assets/app.js?v=4"></script>
 </body>
 </html>

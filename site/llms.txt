@@ -1,12 +1,11 @@
 # ORVIX
 
-> ORVIX is an ultra-fast, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies. ~2.92 MiB binary, ~5.6 MB RSS in AI mode, ~2,897 pages/sec local parallel crawl, sandboxed QuickJS-ng, and a built-in 18-tool MCP server.
+> ORVIX is an ultra-fast, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies. 2.92 MiB binary, 5.6 MB RSS in AI mode, 2,897 pages/sec local parallel crawl, sandboxed QuickJS-ng, and a built-in 18-tool MCP server.
 
 ## Links
-- [Documentation](https://v54087912-collab.github.io/webengine/docs/)
-- [Full AI Reference (llms-full.txt)](https://v54087912-collab.github.io/webengine/llms-full.txt)
-- [GitHub Repository](https://github.com/v54087912-collab/webengine)
-- [Sitemap](https://v54087912-collab.github.io/webengine/sitemap.xml)
+- [Documentation](/docs/)
+- [Full AI Reference (llms-full.txt)](/llms-full.txt)
+- [Sitemap](/sitemap.xml)
 
 ## Quick Start Commands
 - Clean main-content Markdown (AI mode, zero CSS cascade):
@@ -28,9 +27,8 @@
 - MCP server (18 tools for Claude Code, Cursor, Codex):
   `orvix mcp`
 
-## Key Benchmarks (CI verified)
+## Key Benchmarks (Verified)
 - Binary size (Linux x86_64 visual / Windows x86_64): 2.92 MiB (~1.4 MB zipped)
 - RSS memory (Linux AI mode): 5.6 MB (default) / 6.5 MB (visual)
 - 100-page parallel JSONL crawl (-j 4, dedup + error isolation): 34.5 ms (2,897 pages/sec)
-- Pre-build tests: 386/386 Linux, 190/190 Windows; Post-build deep tests: 30/30 Linux, 15/15 Windows
 - Platforms: Linux x86_64 (default + visual), Windows x86_64 (portable DLL bundle), Android AArch64 (ELF64 PIE)
