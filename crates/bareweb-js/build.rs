@@ -17,7 +17,6 @@ fn main() {
     let is_cross = !target.is_empty() && !host.is_empty() && target != host;
     let is_windows = target_os == "windows";
     let is_android = target_os == "android";
-    let is_msvc = is_windows && target_env == "msvc";
 
     let cc = env::var("CC")
         .or_else(|_| env::var(format!("CC_{}", target.replace('-', "_"))))
@@ -27,6 +26,8 @@ fn main() {
         .unwrap_or_else(|_| "ar".to_string());
     let host_cc = env::var("HOST_CC").unwrap_or_else(|_| "cc".to_string());
     let host_ar = env::var("HOST_AR").unwrap_or_else(|_| "ar".to_string());
+    let target_is_msvc = is_msvc_compiler(&cc) || (is_windows && target_env == "msvc" && !is_gnu_compiler(&cc));
+    let host_is_msvc = is_msvc_compiler(&host_cc);
 
     let qjs_sources = ["quickjs.c", "libregexp.c", "libunicode.c", "dtoa.c"];
 
@@ -44,12 +45,12 @@ fn main() {
         let src = vendor_dir.join(name);
         println!("cargo:rerun-if-changed={}", src.display());
         let obj = out_dir.join(format!("{}.o", name.trim_end_matches(".c")));
-        compile_c(&cc, &src, &obj, &vendor_dir, true, is_msvc);
+        compile_c(&cc, &src, &obj, &vendor_dir, true, target_is_msvc);
         objects.push(obj);
     }
 
     let shim_obj = out_dir.join("bareweb_qjs_shim.o");
-    compile_c(&cc, &shim_c, &shim_obj, &vendor_dir, false, is_msvc);
+    compile_c(&cc, &shim_c, &shim_obj, &vendor_dir, false, target_is_msvc);
     objects.push(shim_obj);
 
     let archive = out_dir.join("libbareweb_qjs.a");
@@ -57,11 +58,11 @@ fn main() {
         let _ = std::fs::remove_file(&archive);
     }
 
-    create_archive(&ar, &archive, &objects, is_msvc);
+    create_archive(&ar, &archive, &objects, target_is_msvc);
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=bareweb_qjs");
-    if !is_msvc {
+    if !target_is_msvc {
         println!("cargo:rustc-link-lib=m");
     }
     if !is_windows && !is_android {
@@ -69,27 +70,22 @@ fn main() {
     }
 
     // Build `compile_bootstrap` for the build HOST when cross-compiling (e.g. Android/Windows).
-    let (helper_cc, helper_archive) = if is_cross {
+    let (helper_cc, helper_archive, helper_is_msvc) = if is_cross {
         let mut host_objects = Vec::with_capacity(qjs_sources.len());
         for name in &qjs_sources {
             let src = vendor_dir.join(name);
             let obj = out_dir.join(format!("host_{}.o", name.trim_end_matches(".c")));
-            compile_c(&host_cc, &src, &obj, &vendor_dir, true, cfg!(all(windows, target_env = "msvc")));
+            compile_c(&host_cc, &src, &obj, &vendor_dir, true, host_is_msvc);
             host_objects.push(obj);
         }
         let host_arch = out_dir.join("libbareweb_qjs_host.a");
         if host_arch.exists() {
             let _ = std::fs::remove_file(&host_arch);
         }
-        create_archive(
-            &host_ar,
-            &host_arch,
-            &host_objects,
-            cfg!(all(windows, target_env = "msvc")),
-        );
-        (host_cc.as_str(), host_arch)
+        create_archive(&host_ar, &host_arch, &host_objects, host_is_msvc);
+        (host_cc.as_str(), host_arch, host_is_msvc)
     } else {
-        (cc.as_str(), archive.clone())
+        (cc.as_str(), archive.clone(), target_is_msvc)
     };
 
     let helper_name = if cfg!(windows) {
@@ -99,9 +95,8 @@ fn main() {
     };
     let helper = out_dir.join(helper_name);
     let mut helper_cmd = Command::new(helper_cc);
-    let host_msvc = cfg!(all(windows, target_env = "msvc"));
     helper_cmd.arg("-O2");
-    if !host_msvc {
+    if !helper_is_msvc {
         helper_cmd.arg("-D_GNU_SOURCE");
     }
     helper_cmd
@@ -109,7 +104,7 @@ fn main() {
         .arg(&vendor_dir)
         .arg(&bootstrap_compiler_c)
         .arg(&helper_archive);
-    if !host_msvc {
+    if !helper_is_msvc {
         helper_cmd.arg("-lm");
     }
     if cfg!(all(unix, not(target_os = "android"))) {
@@ -130,6 +125,24 @@ fn main() {
         .status()
         .expect("failed to run compile_bootstrap");
     assert!(status.success(), "failed to compile bootstrap.js to bytecode");
+}
+
+fn is_gnu_compiler(cc: &str) -> bool {
+    let base = Path::new(cc)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(cc)
+        .to_ascii_lowercase();
+    base.contains("gcc") || base.contains("clang") || base == "cc" || base == "cc.exe"
+}
+
+fn is_msvc_compiler(cc: &str) -> bool {
+    let base = Path::new(cc)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(cc)
+        .to_ascii_lowercase();
+    base == "cl" || base == "cl.exe"
 }
 
 fn create_archive(ar: &str, archive: &Path, objects: &[PathBuf], is_msvc: bool) {

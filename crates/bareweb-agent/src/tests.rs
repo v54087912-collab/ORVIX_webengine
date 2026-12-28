@@ -1131,13 +1131,13 @@ fn ai_profile_skips_css_cascade_and_restyles_lazily_on_layout() {
 
     let html = "data:text/html,<style>.x{color:red}</style><main><p class='price'>$19</p><div style='display:none'>SECRET</div><p>Main body copy long enough for extraction.</p></main><nav>NAV_SKIP</nav>";
     let snap = session.navigate(html).unwrap();
+    assert!(snap.text.contains("$19"));
+    assert!(!snap.text.contains("SECRET"), "inline display:none should stay hidden");
+    assert!(!snap.text.contains("NAV_SKIP"), "main_only should strip nav boilerplate");
     assert!(
         session.styles_skipped,
         "AI profile should skip full CSS cascade when no external CSS or JS runs"
     );
-    assert!(snap.text.contains("$19"));
-    assert!(!snap.text.contains("SECRET"), "inline display:none should stay hidden");
-    assert!(!snap.text.contains("NAV_SKIP"), "main_only should strip nav boilerplate");
 
     let (sel_text, sel_md) = session.extract_selector(".price");
     assert!(sel_text.contains("$19"));
