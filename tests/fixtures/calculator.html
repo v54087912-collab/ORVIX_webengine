@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Calculator</title>
+</head>
+<body>
+  <h1>Calculator</h1>
+  <input id="display" type="text" value="" readonly>
+  <div id="keys">
+    <button type="button">7</button>
+    <button type="button">8</button>
+    <button type="button">9</button>
+    <button type="button">+</button>
+    <button type="button">4</button>
+    <button type="button">5</button>
+    <button type="button">6</button>
+    <button type="button">-</button>
+    <button type="button">1</button>
+    <button type="button">2</button>
+    <button type="button">3</button>
+    <button type="button">*</button>
+    <button type="button">C</button>
+    <button type="button">0</button>
+    <button type="button">=</button>
+    <button type="button">/</button>
+  </div>
+  <script>
+    const display = document.getElementById("display");
+    let expr = "";
+
+    function setDisplay(value) {
+      display.value = value;
+    }
+
+    function clearAll() {
+      expr = "";
+      setDisplay("");
+    }
+
+    function showError() {
+      expr = "";
+      setDisplay("Error");
+      setTimeout(function () {
+        clearAll();
+      }, 1500);
+    }
+
+    function evaluate(source) {
+      const match = String(source).match(/^(\d+)([+\-*/])(\d+)$/);
+      if (!match) {
+        return null;
+      }
+      const left = Number(match[1]);
+      const right = Number(match[3]);
+      switch (match[2]) {
+        case "+": return String(left + right);
+        case "-": return String(left - right);
+        case "*": return String(left * right);
+        case "/": return right === 0 ? null : String(left / right);
+        default: return null;
+      }
+    }
+
+    const buttons = document.querySelectorAll("button");
+    for (let i = 0; i < buttons.length; i++) {
+      buttons[i].addEventListener("click", function () {
+        const label = String(this.textContent || "").trim();
+        if (label === "C") {
+          clearAll();
+          return;
+        }
+        if (label === "=") {
+          const result = evaluate(expr);
+          if (result === null) {
+            showError();
+          } else {
+            expr = result;
+            setDisplay(result);
+          }
+          return;
+        }
+        expr += label;
+        setDisplay(expr);
+      });
+    }
+  </script>
+</body>
+</html>

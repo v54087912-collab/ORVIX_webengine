@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+"""Post-build deep test suite & Markdown result report generator for bareweb CI.
+
+Runs comprehensive functional, security, AI-scraping, streaming JSONL crawl,
+screenshot, and MCP stdio checks against the actual built release binary,
+combines them with the pre-build `cargo test` log summary, and writes a clean
+`result.md` file ready to send directly to Telegram.
+
+Uses only Python stdlib (works identically on Linux and Windows runners).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format, *args):
+        pass
+
+
+def parse_cargo_test_log(log_path: Path) -> tuple[list[dict], int, int]:
+    """Extract per-suite `test result:` summaries from a cargo test log."""
+    if not log_path.exists():
+        return [], 0, 0
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    suites: list[dict] = []
+    current_suite = "unknown"
+    total_pass = 0
+    total_fail = 0
+    suite_re = re.compile(r"Running(?: unittests)?\s+([^\s(]+)")
+    res_re = re.compile(
+        r"test result:\s+(ok|FAILED)\.\s+(\d+)\s+passed;\s+(\d+)\s+failed;\s+(\d+)\s+ignored"
+    )
+    for line in text.splitlines():
+        sm = suite_re.search(line)
+        if sm:
+            current_suite = sm.group(1)
+        rm = res_re.search(line)
+        if rm:
+            status, passed, failed, ignored = rm.group(1), int(rm.group(2)), int(rm.group(3)), int(rm.group(4))
+            suites.append(
+                {
+                    "suite": current_suite,
+                    "status": status,
+                    "passed": passed,
+                    "failed": failed,
+                    "ignored": ignored,
+                }
+            )
+            total_pass += passed
+            total_fail += failed
+    return suites, total_pass, total_fail
+
+
+def build_fixtures(root: Path) -> None:
+    para = (
+        "<p>bareweb is a fast, minimal, privacy-first browser and AI scraping engine "
+        "built in Rust with zero crates.io dependencies.</p>\n"
+    )
+    article = (
+        "<!doctype html><html><head><title>Deep Test Article</title></head>"
+        "<body><nav><a href='/nav'>NAV_NOISE</a></nav>"
+        "<main><h1>Deep Test Heading</h1>"
+        + (para * 80)
+        + "<aside>ASIDE_NOISE</aside></main>"
+        "<footer>FOOTER_NOISE</footer></body></html>\n"
+    )
+    (root / "article.html").write_text(article, encoding="utf-8")
+
+    jsdom = """<!doctype html><html><head><title>JS DOM</title></head>
+<body><ul id="list"></ul><p id="out"></p>
+<script>
+const ul = document.getElementById('list');
+let sum = 0;
+for (let i = 1; i <= 40; i++) {
+  const li = document.createElement('li');
+  li.textContent = 'Item ' + i;
+  ul.appendChild(li);
+  sum += i;
+}
+document.getElementById('out').textContent = 'sum=' + sum;
+</script></body></html>
+"""
+    (root / "jsdom.html").write_text(jsdom, encoding="utf-8")
+
+    structured = """<!doctype html><html><head>
+<title>Structured Page</title>
+<meta name="description" content="AI scraper test desc">
+<meta property="og:title" content="OG Bareweb">
+<link rel="canonical" href="/canonical-page">
+<script type="application/ld+json">{"@type":"Article","headline":"Hello AI"}</script>
+<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"ok":true}}}</script>
+</head><body><main><h1>Structured Heading</h1><p>This is clean main content text for the structured data extraction test with enough words to exceed minimum length.</p></main>
+<nav>DROP_ME_NAV</nav><footer>DROP_ME_FOOTER</footer></body></html>
+"""
+    (root / "structured.html").write_text(structured, encoding="utf-8")
+
+    spa = """<!doctype html><html><head><title>SPA Shell</title></head>
+<body><div id="__next"></div><script src="/bundle.js"></script></body></html>
+"""
+    (root / "spa.html").write_text(spa, encoding="utf-8")
+
+    shot = """<!doctype html><html><head><style>
+body { margin: 0; background: #0f172a; color: #f8fafc; font-family: sans-serif; }
+.wrap { display: flex; gap: 16px; padding: 24px; }
+.card { width: 280px; background: #1e293b; padding: 16px; border: 1px solid #38bdf8; }
+</style></head><body><div class="wrap">
+<div class="card"><h1>Card A</h1><p>Visual render test</p></div>
+<div class="card"><h1>Card B</h1><p>Flexbox layout test</p></div>
+</div></body></html>
+"""
+    (root / "screenshot.html").write_text(shot, encoding="utf-8")
+
+    crawl_dir = root / "crawl"
+    crawl_dir.mkdir(exist_ok=True)
+    block = "<div class='b'><p>Crawl test paragraph with realistic body text and <a href='/article.html'>link</a>.</p></div>\n" * 20
+    for i in range(100):
+        (crawl_dir / f"{i}.html").write_text(
+            f"<!doctype html><html><head><title>Page {i}</title></head><body><h1>Page {i}</h1>{block}</body></html>\n",
+            encoding="utf-8",
+        )
+
+
+def run_check(name: str, fn) -> dict:
+    t0 = time.perf_counter()
+    try:
+        detail = fn()
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        return {"name": name, "ok": True, "ms": dt_ms, "detail": detail}
+    except Exception as exc:
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        return {"name": name, "ok": False, "ms": dt_ms, "detail": str(exc)}
+
+
+def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
+    results: list[dict] = []
+    if not binary.exists():
+        results.append({"name": f"{label}: exists", "ok": False, "ms": 0.0, "detail": f"missing {binary}"})
+        return results, False
+
+    size_bytes = binary.stat().st_size
+    results.append(
+        {
+            "name": f"{label}: binary size",
+            "ok": size_bytes > 100_000,
+            "ms": 0.0,
+            "detail": f"{size_bytes:,} bytes ({size_bytes / (1024 * 1024):.2f} MiB)",
+        }
+    )
+
+    root = Path(tempfile.mkdtemp(prefix="bareweb-deeptest-"))
+    shot_path = root / "out.png"
+    httpd = None
+    try:
+        build_fixtures(root)
+        handler = lambda *args, **kwargs: QuietHandler(*args, directory=str(root), **kwargs)
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        port = httpd.server_address[1]
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{port}"
+        bin_str = str(binary)
+
+        def chk_version():
+            r = subprocess.run([bin_str, "--version"], capture_output=True, text=True, timeout=15)
+            assert r.returncode == 0 and "bareweb" in r.stdout.lower(), r.stderr or r.stdout
+            return r.stdout.strip()
+
+        def chk_help():
+            r = subprocess.run([bin_str, "--help"], capture_output=True, text=True, timeout=15)
+            assert r.returncode == 0
+            for flag in ("--profile privacy|compat|ai", "--dump", "--stdin", "--dedup", "--only-main", "--max-tokens", "mcp"):
+                assert flag in r.stdout, f"missing flag in help: {flag}"
+            return "all AI/CLI flags present"
+
+        def chk_article_md():
+            times = []
+            out = ""
+            for _ in range(3):
+                t0 = time.perf_counter()
+                r = subprocess.run(
+                    [bin_str, "--profile", "ai", "--headless", "--dump", "markdown", f"{base}/article.html"],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
+                times.append((time.perf_counter() - t0) * 1000.0)
+                assert r.returncode == 0, r.stderr
+                out = r.stdout
+            assert "# Deep Test Heading" in out
+            assert "NAV_NOISE" not in out and "ASIDE_NOISE" not in out and "FOOTER_NOISE" not in out
+            return f"median {statistics.median(times):.2f} ms, boilerplate stripped"
+
+        def chk_js_dom():
+            r = subprocess.run(
+                [bin_str, "--profile", "compat", "--headless", "--dump", "text", f"{base}/jsdom.html"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r.returncode == 0, r.stderr
+            assert "sum=820" in r.stdout and "Item 40" in r.stdout, r.stdout[:300]
+            return "QuickJS-ng rendered 40 items + sum=820"
+
+        def chk_structured_data():
+            r = subprocess.run(
+                [bin_str, "--profile", "ai", "--headless", "--dump", "data", f"{base}/structured.html"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r.returncode == 0, r.stderr
+            obj = json.loads(r.stdout)
+            meta = obj["meta"]
+            assert meta["description"] == "AI scraper test desc"
+            assert meta["canonical"] == f"{base}/canonical-page"
+            assert meta["og"]["og:title"] == "OG Bareweb"
+            assert meta["json_ld"][0]["headline"] == "Hello AI"
+            assert meta["embedded_json"]["__NEXT_DATA__"]["props"]["pageProps"]["ok"] is True
+            assert obj["spa_shell"] is False
+            assert "DROP_ME_NAV" not in obj["markdown"] and "DROP_ME_FOOTER" not in obj["markdown"]
+            return "meta + OG + JSON-LD + __NEXT_DATA__ + main-only verified"
+
+        def chk_spa_and_budget():
+            r1 = subprocess.run(
+                [bin_str, "--profile", "ai", "--headless", "--dump", "data", f"{base}/spa.html"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r1.returncode == 0, r1.stderr
+            assert json.loads(r1.stdout)["spa_shell"] is True
+
+            r2 = subprocess.run(
+                [bin_str, "--profile", "ai", "--headless", "--dump", "markdown", "--max-tokens", "40", f"{base}/article.html"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r2.returncode == 0, r2.stderr
+            assert "truncated" in r2.stdout
+            assert len(r2.stdout) <= 220, f"unexpected length {len(r2.stdout)}"
+            return "SPA detected + --max-tokens truncated cleanly"
+
+        def chk_crawl_jsonl():
+            urls = [f"{base}/crawl/{i}.html" for i in range(100)]
+            urls.append(urls[0])  # duplicate
+            urls.append("https://invalid.bareweb-deeptest.invalid")  # error isolation
+            t0 = time.perf_counter()
+            r = subprocess.run(
+                [bin_str, "--profile", "ai", "--headless", "--dump", "jsonl", "--stdin", "--dedup", "-j", "4"],
+                input="\n".join(urls) + "\n",
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            dt_s = time.perf_counter() - t0
+            assert r.returncode == 0, r.stderr
+            lines = [json.loads(line) for line in r.stdout.strip().splitlines() if line.strip()]
+            ok_count = sum(1 for x in lines if x.get("ok"))
+            err_count = sum(1 for x in lines if not x.get("ok"))
+            assert len(lines) == 101, f"expected 101 deduped lines, got {len(lines)}"
+            assert ok_count == 100 and err_count == 1, f"ok={ok_count}, err={err_count}"
+            return f"100p OK + 1 err isolated + 1 deduped in {dt_s * 1000:.1f} ms ({100 / max(dt_s, 0.001):.0f} p/s)"
+
+        def chk_privacy_block():
+            r = subprocess.run(
+                [bin_str, "--profile", "privacy", "--headless", "--dump", "text", "http://example.com"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            assert r.returncode != 0, "privacy profile should block non-local plain HTTP"
+            return "blocked non-local plain HTTP as expected"
+
+        def chk_screenshot():
+            r = subprocess.run(
+                [bin_str, "--headless", "--screenshot", str(shot_path), "--viewport", "800x480", f"{base}/screenshot.html"],
+                capture_output=True,
+                text=True,
+                timeout=25,
+            )
+            assert r.returncode == 0, r.stderr
+            data = shot_path.read_bytes()
+            assert data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) > 500
+            return f"valid PNG ({len(data):,} bytes)"
+
+        def chk_mcp():
+            msgs = [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1.0"}}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            ]
+            payload = "\n".join(json.dumps(m) for m in msgs) + "\n"
+            r = subprocess.run([bin_str, "mcp"], input=payload, capture_output=True, text=True, timeout=20)
+            assert r.returncode == 0, r.stderr
+            replies = [json.loads(line) for line in r.stdout.strip().splitlines() if line.strip()]
+            tools = replies[-1]["result"]["tools"]
+            assert len(tools) >= 18, f"expected >=18 MCP tools, got {len(tools)}"
+            return f"{len(tools)} MCP tools listed"
+
+        def chk_rss_stats():
+            r = subprocess.run(
+                [bin_str, "--profile", "ai", "--headless", "--dump", "text", "--stats", f"{base}/article.html"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r.returncode == 0, r.stderr
+            m = re.search(r"RSS memory:\s+([^\n]+)", r.stderr)
+            return f"RSS={m.group(1).strip() if m else 'n/a'}"
+
+        for name, fn in [
+            (f"{label}: version", chk_version),
+            (f"{label}: help flags", chk_help),
+            (f"{label}: article markdown + --only-main", chk_article_md),
+            (f"{label}: QuickJS-ng DOM (40 li + sum=820)", chk_js_dom),
+            (f"{label}: zero-JS structured data (JSON-LD/OG/NEXT)", chk_structured_data),
+            (f"{label}: SPA shell + --max-tokens budget", chk_spa_and_budget),
+            (f"{label}: 100-page streaming JSONL crawl (-j 4)", chk_crawl_jsonl),
+            (f"{label}: privacy HTTPS-only guard", chk_privacy_block),
+            (f"{label}: PNG screenshot 800x480", chk_screenshot),
+            (f"{label}: MCP stdio (18 tools)", chk_mcp),
+            (f"{label}: RSS memory stats", chk_rss_stats),
+        ]:
+            results.append(run_check(name, fn))
+    finally:
+        if httpd is not None:
+            httpd.shutdown()
+            httpd.server_close()
+        shutil.rmtree(root, ignore_errors=True)
+
+    all_ok = all(r["ok"] for r in results)
+    return results, all_ok
+
+
+def format_markdown(
+    platform: str,
+    pre_suites: list[dict],
+    pre_pass: int,
+    pre_fail: int,
+    pre_note: str,
+    post_results: list[dict],
+    post_note: str,
+    overall_ok: bool,
+) -> str:
+    sha = os.environ.get("GITHUB_SHA", "local")[:7]
+    repo = os.environ.get("GITHUB_REPOSITORY", "bareweb")
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else "local"
+    verdict = "PASS" if overall_ok else "FAIL"
+
+    lines = [
+        f"# bareweb Deep Test Report — `{platform}`",
+        "",
+        f"- **Verdict:** `{verdict}`",
+        f"- **Commit:** `{sha}`",
+        f"- **Run:** {run_url}",
+        f"- **Timestamp (UTC):** {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())}",
+        "",
+        "## 1. Pre-Build Deep Tests (`cargo test`)",
+        "",
+    ]
+    if pre_note:
+        lines.append(f"> {pre_note}\n")
+    if pre_suites:
+        lines.append(f"**Total:** `{pre_pass}` passed, `{pre_fail}` failed across `{len(pre_suites)}` test suites.\n")
+        lines.append("| Suite | Status | Passed | Failed | Ignored |")
+        lines.append("|---|---|---:|---:|---:|")
+        for s in pre_suites:
+            lines.append(
+                f"| `{s['suite']}` | **{s['status'].upper()}** | {s['passed']} | {s['failed']} | {s['ignored']} |"
+            )
+    else:
+        lines.append("_No executed `cargo test` suite summary found in pre-build log._")
+
+    lines.extend(["", "## 2. Post-Build Deep Tests (Release Binary)", ""])
+    if post_note:
+        lines.append(f"> {post_note}\n")
+    if post_results:
+        pp = sum(1 for r in post_results if r["ok"])
+        pf = len(post_results) - pp
+        lines.append(f"**Total:** `{pp}` passed, `{pf}` failed.\n")
+        lines.append("| Check | Status | Time (ms) | Detail |")
+        lines.append("|---|---|---:|---|")
+        for r in post_results:
+            st = "PASS" if r["ok"] else "FAIL"
+            detail = str(r["detail"]).replace("|", "\\|").replace("\n", " ")[:180]
+            lines.append(f"| {r['name']} | **{st}** | {r['ms']:.1f} | {detail} |")
+    else:
+        lines.append("_Post-build runtime tests were skipped on this target._")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run deep post-build tests and emit result.md")
+    parser.add_argument("--platform", required=True)
+    parser.add_argument("--binary", action="append", default=[], dest="binaries", help="label=path (or just path)")
+    parser.add_argument("--pre-log", default="", help="Path to pre-build cargo test log")
+    parser.add_argument("--pre-note", default="")
+    parser.add_argument("--post-note", default="")
+    parser.add_argument("--report-only", action="store_true", help="Skip execution (e.g. Android arm64 on x86_64 host)")
+    parser.add_argument("--out", required=True, help="Output markdown report path")
+    args = parser.parse_args()
+
+    pre_suites, pre_pass, pre_fail = ([], 0, 0)
+    if args.pre_log:
+        pre_suites, pre_pass, pre_fail = parse_cargo_test_log(Path(args.pre_log))
+
+    post_results: list[dict] = []
+    post_ok = True
+    if not args.report_only:
+        for spec in args.binaries:
+            if "=" in spec:
+                label, path_str = spec.split("=", 1)
+            else:
+                path_str = spec
+                label = Path(path_str).name
+            res, ok = test_binary(Path(path_str), label)
+            post_results.extend(res)
+            post_ok = post_ok and ok
+    else:
+        for spec in args.binaries:
+            path_str = spec.split("=", 1)[1] if "=" in spec else spec
+            p = Path(path_str)
+            exists = p.exists()
+            size = p.stat().st_size if exists else 0
+            post_results.append(
+                {
+                    "name": f"{p.name}: cross-compiled artifact",
+                    "ok": exists and size > 100_000,
+                    "ms": 0.0,
+                    "detail": f"{size:,} bytes ({size / (1024 * 1024):.2f} MiB)" if exists else "missing",
+                }
+            )
+            post_ok = post_ok and exists and size > 100_000
+
+    overall_ok = (pre_fail == 0) and post_ok
+    md = format_markdown(
+        platform=args.platform,
+        pre_suites=pre_suites,
+        pre_pass=pre_pass,
+        pre_fail=pre_fail,
+        pre_note=args.pre_note,
+        post_results=post_results,
+        post_note=args.post_note,
+        overall_ok=overall_ok,
+    )
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(md, encoding="utf-8")
+    print(md)
+    return 0 if overall_ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

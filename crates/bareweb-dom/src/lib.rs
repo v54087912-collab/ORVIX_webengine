@@ -1,0 +1,20 @@
+pub mod css;
+pub mod dom;
+pub mod extract;
+pub mod html;
+
+pub use css::{
+    apply_styles, apply_styles_for_viewport, apply_styles_subtree, apply_styles_with_compiled,
+    compile_stylesheet, parse_color, AlignItems, AlignSelf, BoxSizing, Color, CompiledStylesheet,
+    ComputedStyle, CssLen, Display, FlexBasis, FlexDirection, FlexWrap, Float, FontFamily,
+    GridColumn, JustifyContent, Position, TextAlign, TextTransform, TrackPiece, TrackRepeat,
+    TrackSize, VerticalAlign,
+};
+pub use dom::{Document, Node, NodeId, NodeKind, ShadowMode};
+pub use extract::{
+    build_form_submission, build_snapshot, build_snapshot_with_options, encode_form_fields,
+    extract_structured_data, format_agent_snapshot, is_spa_shell, resolve_url, set_input_value,
+    truncate_to_chars, url_encode, ElementRef, ExtractOptions, FormField, FormInfo, PageSnapshot,
+    StructuredData,
+};
+pub use html::{decode_entities, parse_html, parse_html_fragment};

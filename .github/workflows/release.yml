@@ -1,0 +1,380 @@
+name: Release (Telegram)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  linux:
+    name: Build Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libssl-dev zlib1g-dev libbrotli-dev \
+            libfreetype-dev libfontconfig1-dev libpng-dev libjpeg-dev libwebp-dev \
+            fonts-dejavu-core python3
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Pre-build deep tests (Linux default + visual)
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "=== Pre-build tests: default ==="
+            cargo test --workspace --no-fail-fast
+            echo "=== Pre-build tests: visual ==="
+            cargo test --workspace --features visual --no-fail-fast
+          } 2>&1 | tee pre-test-linux.log
+
+      - name: Build Linux binaries (default + visual)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          {
+            echo "=== Building Linux default ==="
+            cargo build --release
+            cp target/release/bareweb dist/bareweb-linux-x86_64
+
+            echo "=== Building Linux visual ==="
+            cargo build --release --features visual
+            cp target/release/bareweb dist/bareweb-linux-x86_64-visual
+
+            ls -lh dist/
+          } 2>&1 | tee build-linux.log
+
+      - name: Post-build deep tests (Linux release binaries)
+        if: always() && hashFiles('dist/bareweb-linux-x86_64') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/deep_test.py \
+            --platform linux-x86_64 \
+            --pre-log pre-test-linux.log \
+            --binary default=dist/bareweb-linux-x86_64 \
+            --binary visual=dist/bareweb-linux-x86_64-visual \
+            --out result-linux-x86_64.md \
+            2>&1 | tee post-test-linux.log
+
+      - name: Send Linux build ZIPs & result.md to Telegram
+        if: success()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/tg_send.py \
+            --platform linux-x86_64 \
+            --status success \
+            --log build-linux.log \
+            --extra-log pre-test-linux.log \
+            --extra-log post-test-linux.log \
+            --file dist/bareweb-linux-x86_64 \
+            --file dist/bareweb-linux-x86_64-visual \
+            --raw-file result-linux-x86_64.md
+
+      - name: Send Linux error ZIP & result.md to Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          EXTRA_REPORT=""
+          if [ -f result-linux-x86_64.md ]; then
+            EXTRA_REPORT="--raw-file result-linux-x86_64.md"
+          fi
+          python3 .github/scripts/tg_send.py \
+            --platform linux-x86_64 \
+            --status error \
+            --log build-linux.log \
+            --extra-log pre-test-linux.log \
+            --extra-log post-test-linux.log \
+            $EXTRA_REPORT
+
+  android:
+    name: Build Android
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            sudo apt-get update
+            sudo apt-get install -y build-essential cmake ninja-build curl python3 perl unzip file binutils
+          } 2>&1 | tee build-android.log
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+
+      - name: Install Rust & Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cross-compile zlib, brotli, OpenSSL & run Android pre-build test compile
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist "$PWD/.android-deps"
+          API=24
+          TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          export PATH="$TOOLCHAIN/bin:$PATH"
+          export CC="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang"
+          export CXX="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang++"
+          export AR="$TOOLCHAIN/bin/llvm-ar"
+          export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+          export HOST_CC=gcc
+          export HOST_AR=ar
+          PREFIX="$PWD/.android-deps/prefix"
+          SRC="$PWD/.android-deps/src"
+          mkdir -p "$PREFIX" "$SRC"
+
+          {
+            echo "=== Building zlib ==="
+            curl -fsSL https://zlib.net/fossils/zlib-1.3.1.tar.gz | tar -xz -C "$SRC"
+            pushd "$SRC/zlib-1.3.1"
+            CHOST=aarch64-linux-android ./configure --static --prefix="$PREFIX"
+            make -j"$(nproc)" && make install
+            popd
+
+            echo "=== Building brotli ==="
+            curl -fsSL https://github.com/google/brotli/archive/refs/tags/v1.1.0.tar.gz | tar -xz -C "$SRC"
+            cmake -S "$SRC/brotli-1.1.0" -B "$SRC/brotli-build" -G Ninja \
+              -DCMAKE_SYSTEM_NAME=Android \
+              -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
+              -DCMAKE_ANDROID_NDK="$ANDROID_NDK_HOME" \
+              -DCMAKE_SYSTEM_VERSION="$API" \
+              -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DBUILD_SHARED_LIBS=OFF \
+              -DBROTLI_DISABLE_TESTS=ON
+            cmake --build "$SRC/brotli-build" --target install
+
+            echo "=== Building OpenSSL ==="
+            curl -fsSL https://github.com/openssl/openssl/releases/download/openssl-3.4.0/openssl-3.4.0.tar.gz | tar -xz -C "$SRC"
+            pushd "$SRC/openssl-3.4.0"
+            export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+            ./Configure android-arm64 -D__ANDROID_API__="$API" no-shared no-tests --prefix="$PREFIX"
+            make -j"$(nproc)" build_libs
+            make install_dev
+            popd
+          } 2>&1 | tee -a build-android.log
+
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-L native=$PREFIX/lib -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon"
+          export CC_aarch64_linux_android="$CC"
+          export AR_aarch64_linux_android="$AR"
+
+          {
+            echo "=== Pre-build deep test compile (aarch64-linux-android --no-run) ==="
+            cargo test --workspace --target aarch64-linux-android --no-run --no-fail-fast
+          } 2>&1 | tee pre-test-android.log
+
+          {
+            echo "=== Building bareweb for aarch64-linux-android ==="
+            cargo build --release --target aarch64-linux-android
+            cp target/aarch64-linux-android/release/bareweb dist/bareweb-android-aarch64
+            ls -lh dist/
+            file dist/bareweb-android-aarch64 || true
+          } 2>&1 | tee -a build-android.log
+
+      - name: Post-build verification & result.md (Android arm64)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "=== ELF check ==="
+            if [ -f dist/bareweb-android-aarch64 ]; then
+              file dist/bareweb-android-aarch64 || true
+              readelf -h dist/bareweb-android-aarch64 | head -n 15 || true
+            else
+              echo "dist/bareweb-android-aarch64 not produced"
+            fi
+          } 2>&1 | tee post-test-android.log
+          python3 .github/scripts/deep_test.py \
+            --platform android-aarch64 \
+            --report-only \
+            --pre-log pre-test-android.log \
+            --pre-note "Cross-compiled all workspace test binaries for aarch64-linux-android (--no-run); runtime execution requires an Android arm64 device/emulator." \
+            --post-note "bareweb is a native Rust CLI binary (no Gradle/APK project yet); ELF artifact existence and size verified on x86_64 runner." \
+            --binary android=dist/bareweb-android-aarch64 \
+            --out result-android-aarch64.md
+
+      - name: Send Android build/APK ZIPs & result.md to Telegram (after Linux)
+        if: success()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/tg_send.py \
+            --platform android-aarch64 \
+            --status success \
+            --wait-job "Build Linux" \
+            --log build-android.log \
+            --extra-log pre-test-android.log \
+            --extra-log post-test-android.log \
+            --file dist/bareweb-android-aarch64 \
+            --apk-dir . \
+            --raw-file result-android-aarch64.md \
+            --note "Note: bareweb is a native Rust CLI binary (no Gradle/APK project yet); any *.apk found is sent individually."
+
+      - name: Send Android error ZIP & result.md to Telegram (after Linux)
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          EXTRA_REPORT=""
+          if [ -f result-android-aarch64.md ]; then
+            EXTRA_REPORT="--raw-file result-android-aarch64.md"
+          fi
+          python3 .github/scripts/tg_send.py \
+            --platform android-aarch64 \
+            --status error \
+            --wait-job "Build Linux" \
+            --log build-android.log \
+            --extra-log pre-test-android.log \
+            --extra-log post-test-android.log \
+            $EXTRA_REPORT
+
+  windows:
+    name: Build Windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW-w64 & dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-brotli
+            mingw-w64-x86_64-python
+
+      - name: Install Rust (x86_64-pc-windows-gnu)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Pre-build deep tests (Windows x86_64)
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          export CC=gcc
+          export AR=ar
+          export HOST_CC=gcc
+          export HOST_AR=ar
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=/mingw64/lib"
+          {
+            echo "=== Pre-build tests: x86_64-pc-windows-gnu ==="
+            cargo test --workspace --target x86_64-pc-windows-gnu --no-fail-fast
+          } 2>&1 | tee pre-test-windows.log
+
+      - name: Build Windows binary (x86_64)
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          {
+            export CC=gcc
+            export AR=ar
+            export HOST_CC=gcc
+            export HOST_AR=ar
+            export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=/mingw64/lib"
+            echo "=== Building bareweb for x86_64-pc-windows-gnu ==="
+            cargo build --release --target x86_64-pc-windows-gnu
+            cp target/x86_64-pc-windows-gnu/release/bareweb.exe dist/bareweb-windows-x86_64.exe
+            ls -lh dist/
+          } 2>&1 | tee build-windows.log
+
+      - name: Post-build deep tests (Windows release binary)
+        if: always() && hashFiles('dist/bareweb-windows-x86_64.exe') != ''
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/deep_test.py \
+            --platform windows-x86_64 \
+            --pre-log pre-test-windows.log \
+            --binary windows=dist/bareweb-windows-x86_64.exe \
+            --out result-windows-x86_64.md \
+            2>&1 | tee post-test-windows.log
+
+      - name: Send Windows build ZIP & result.md to Telegram (after Linux & Android)
+        if: success()
+        shell: msys2 {0}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/tg_send.py \
+            --platform windows-x86_64 \
+            --status success \
+            --wait-job "Build Linux" \
+            --wait-job "Build Android" \
+            --log build-windows.log \
+            --extra-log pre-test-windows.log \
+            --extra-log post-test-windows.log \
+            --file dist/bareweb-windows-x86_64.exe \
+            --raw-file result-windows-x86_64.md
+
+      - name: Send Windows error ZIP & result.md to Telegram (after Linux & Android)
+        if: failure()
+        shell: msys2 {0}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          EXTRA_REPORT=""
+          if [ -f result-windows-x86_64.md ]; then
+            EXTRA_REPORT="--raw-file result-windows-x86_64.md"
+          fi
+          python3 .github/scripts/tg_send.py \
+            --platform windows-x86_64 \
+            --status error \
+            --wait-job "Build Linux" \
+            --wait-job "Build Android" \
+            --log build-windows.log \
+            --extra-log pre-test-windows.log \
+            --extra-log post-test-windows.log \
+            $EXTRA_REPORT

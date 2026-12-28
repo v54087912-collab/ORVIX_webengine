@@ -1,0 +1,11 @@
+[package]
+name = "bareweb-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bareweb-dom = { path = "../bareweb-dom" }
+
+[features]
+visual = []
