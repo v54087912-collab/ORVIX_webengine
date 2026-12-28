@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 
 use bareweb_dom::{
     apply_styles_subtree, apply_styles_with_compiled, build_form_submission,
-    build_snapshot_with_options, compile_stylesheet, extract_structured_data,
-    format_agent_snapshot, is_spa_shell, parse_html, resolve_url, set_input_value,
-    CompiledStylesheet, Document, ExtractOptions, NodeId, NodeKind, PageSnapshot,
+    build_snapshot_with_options, compile_stylesheet, extract_selector_content,
+    extract_structured_data, format_agent_snapshot, is_spa_shell, parse_html, resolve_url,
+    set_input_value, CompiledStylesheet, Document, ExtractOptions, NodeId, NodeKind, PageSnapshot,
 };
 use bareweb_js::{JsConfig, JsError, JsRuntime, JsStats};
 use bareweb_layout::{draw_chrome_bar, render_layout, LayoutResult};
@@ -61,6 +61,7 @@ pub struct SessionConfig {
     pub custom_blocked_domains: Vec<String>,
     pub viewport: (u32, u32),
     pub fetch_stylesheets: bool,
+    pub skip_css_cascade: bool,
     pub main_only: bool,
     pub keep_history: bool,
     pub build_snapshot_on_nav: bool,
@@ -88,6 +89,7 @@ impl Default for SessionConfig {
             custom_blocked_domains: policy.custom_blocked_domains,
             viewport: (1024, 768),
             fetch_stylesheets: true,
+            skip_css_cascade: false,
             main_only: false,
             keep_history: true,
             build_snapshot_on_nav: true,
@@ -118,6 +120,7 @@ impl SessionConfig {
             custom_blocked_domains: policy.custom_blocked_domains,
             viewport: (1024, 768),
             fetch_stylesheets: profile.default_fetch_css(),
+            skip_css_cascade: profile == RuntimeProfile::Ai,
             main_only: profile == RuntimeProfile::Ai,
             keep_history: true,
             build_snapshot_on_nav: true,
@@ -398,6 +401,8 @@ pub struct BrowserSession {
     pub is_tls: bool,
     pub was_upgraded_https: bool,
     pub fetch_stylesheets: bool,
+    pub skip_css_cascade: bool,
+    pub styles_skipped: bool,
     pub main_only: bool,
     pub keep_history: bool,
     pub build_snapshot_on_nav: bool,
@@ -416,6 +421,7 @@ impl BrowserSession {
     pub fn new(config: SessionConfig) -> Self {
         let viewport = (config.viewport.0.max(1), config.viewport.1.max(1));
         let fetch_stylesheets = config.fetch_stylesheets;
+        let skip_css_cascade = config.skip_css_cascade && !fetch_stylesheets && !config.enable_js;
         let main_only = config.main_only;
         let keep_history = config.keep_history;
         let build_snapshot_on_nav = config.build_snapshot_on_nav;
@@ -444,6 +450,8 @@ impl BrowserSession {
             is_tls: false,
             was_upgraded_https: false,
             fetch_stylesheets,
+            skip_css_cascade,
+            styles_skipped: false,
             main_only,
             keep_history,
             build_snapshot_on_nav,
@@ -492,6 +500,22 @@ impl BrowserSession {
     /// Returns true if the loaded DOM looks like an empty client-rendered SPA shell.
     pub fn is_spa_shell(&self) -> bool {
         self.doc.as_ref().map(is_spa_shell).unwrap_or(false)
+    }
+
+    /// Extracts `(text, markdown)` exclusively from DOM nodes matching `selector`.
+    pub fn extract_selector(&self, selector: &str) -> (String, String) {
+        let Some(doc) = self.doc.as_ref() else {
+            return (String::new(), String::new());
+        };
+        let base = self.effective_base_url();
+        extract_selector_content(
+            doc,
+            &base,
+            selector,
+            ExtractOptions {
+                main_only: self.main_only,
+            },
+        )
     }
 
     /// Returns zero-JS structured metadata (`description`, `canonical`, `og`, `json_ld`,
@@ -741,6 +765,18 @@ impl BrowserSession {
 
     /// Compute layout on demand. Extraction-only navigations skip this work.
     pub fn ensure_layout(&mut self) -> Result<&LayoutResult, AgentError> {
+        if self.styles_skipped {
+            let viewport_w = self.viewport.0 as f32;
+            let css_refs: Vec<&CompiledStylesheet> = self
+                .current_compiled_sheets
+                .iter()
+                .map(|s| s.as_ref())
+                .collect();
+            if let Some(doc) = self.doc.as_mut() {
+                apply_styles_with_compiled(doc, &css_refs, viewport_w);
+            }
+            self.styles_skipped = false;
+        }
         if self.layout.is_none() {
             let doc = self.doc.clone().ok_or(AgentError::NoDocument)?;
             let base = self.effective_base_url();
@@ -1237,13 +1273,15 @@ impl BrowserSession {
             }
         }
 
-        if needs_style {
+        let skip_cascade = self.skip_css_cascade && !ran_js && compiled_sheets.is_empty();
+        if needs_style && !skip_cascade {
             if let Some(root) = dirty_subtree {
                 apply_styles_subtree(&mut doc, root, &css_refs, viewport_w);
             } else {
                 apply_styles_with_compiled(&mut doc, &css_refs, viewport_w);
             }
         }
+        self.styles_skipped = skip_cascade;
 
         let effective_base = if ran_js {
             doc.base_url()

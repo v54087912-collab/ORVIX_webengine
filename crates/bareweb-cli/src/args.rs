@@ -66,6 +66,7 @@ pub enum Mode {
     Agent,
     Serve { addr: String, token: Option<String> },
     Mcp,
+    Crawl { seed_url: String, format: DumpFormat },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +78,11 @@ pub struct Options {
     pub fetch_css: bool,
     pub main_only: bool,
     pub max_chars: Option<usize>,
+    pub selector: Option<String>,
+    pub chunk_size: Option<usize>,
+    pub crawl_depth: usize,
+    pub max_pages: usize,
+    pub allow_subdomains: bool,
     pub read_stdin: bool,
     pub dedup: bool,
     pub keep_going: bool,
@@ -88,6 +94,7 @@ pub struct Options {
     pub headless: bool,
     pub gui: bool,
     pub enable_js: bool,
+    pub js_auto: bool,
     pub js_mem_mb: usize,
     pub js_timeout_ms: u64,
     pub jobs: usize,
@@ -112,6 +119,11 @@ impl Options {
             fetch_css: profile.default_fetch_css(),
             main_only: ai,
             max_chars: None,
+            selector: None,
+            chunk_size: None,
+            crawl_depth: 1,
+            max_pages: 50,
+            allow_subdomains: false,
             read_stdin: false,
             dedup: false,
             keep_going: false,
@@ -123,6 +135,7 @@ impl Options {
             headless: false,
             gui: false,
             enable_js: profile.default_enable_js(),
+            js_auto: false,
             js_mem_mb: DEFAULT_JS_MEM_MB,
             js_timeout_ms: DEFAULT_JS_TIMEOUT_MS,
             jobs: 1,
@@ -176,7 +189,9 @@ where
     let args: Vec<String> = iter.into_iter().map(Into::into).collect();
     let mut opts = Options::default();
     let mut profile = RuntimeProfile::Compat;
+    let mut profile_explicit = false;
     let mut js_override: Option<bool> = None;
+    let mut js_auto = false;
     let mut block_override: Option<bool> = None;
     let mut allow_http_override: Option<bool> = None;
     let mut css_override: Option<bool> = None;
@@ -252,8 +267,65 @@ where
                 opts.max_chars = Some(n.saturating_mul(4));
                 i += 1;
             }
-            "--js" => js_override = Some(true),
-            "--no-js" => js_override = Some(false),
+            "--allow-subdomains" => opts.allow_subdomains = true,
+            "--selector" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--selector requires a CSS selector".to_string())?;
+                opts.selector = Some(val.clone());
+                i += 1;
+            }
+            "--chunk" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--chunk requires a character size".to_string())?;
+                let n: usize = val
+                    .parse()
+                    .map_err(|_| format!("invalid --chunk value '{}'", val))?;
+                if n == 0 {
+                    return Err("--chunk must be greater than 0".to_string());
+                }
+                opts.chunk_size = Some(n);
+                i += 1;
+            }
+            "--depth" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--depth requires a non-negative integer".to_string())?;
+                let n: usize = val
+                    .parse()
+                    .map_err(|_| format!("invalid --depth value '{}'", val))?;
+                if n > 16 {
+                    return Err("--depth must be between 0 and 16".to_string());
+                }
+                opts.crawl_depth = n;
+                i += 1;
+            }
+            "--max-pages" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--max-pages requires a page limit".to_string())?;
+                let n: usize = val
+                    .parse()
+                    .map_err(|_| format!("invalid --max-pages value '{}'", val))?;
+                if n == 0 {
+                    return Err("--max-pages must be greater than 0".to_string());
+                }
+                opts.max_pages = n;
+                i += 1;
+            }
+            "--js-auto" => {
+                js_auto = true;
+                js_override = Some(false);
+            }
+            "--js" => {
+                js_auto = false;
+                js_override = Some(true);
+            }
+            "--no-js" => {
+                js_auto = false;
+                js_override = Some(false);
+            }
             "-j" | "--jobs" | "--concurrency" => {
                 let val = args
                     .get(i + 1)
@@ -274,6 +346,7 @@ where
                 profile = RuntimeProfile::parse(val).ok_or_else(|| {
                     format!("invalid --profile '{}': expected privacy|compat|ai", val)
                 })?;
+                profile_explicit = true;
                 i += 1;
             }
             "--stats" => opts.show_stats = true,
@@ -451,6 +524,39 @@ where
                             profile = RuntimeProfile::parse(v).ok_or_else(|| {
                                 format!("invalid --profile '{}': expected privacy|compat|ai", v)
                             })?;
+                            profile_explicit = true;
+                        }
+                        "--js" if v.eq_ignore_ascii_case("auto") => {
+                            js_auto = true;
+                            js_override = Some(false);
+                        }
+                        "--selector" => opts.selector = Some(v.to_string()),
+                        "--chunk" => {
+                            let n: usize = v
+                                .parse()
+                                .map_err(|_| format!("invalid --chunk value '{}'", v))?;
+                            if n == 0 {
+                                return Err("--chunk must be greater than 0".to_string());
+                            }
+                            opts.chunk_size = Some(n);
+                        }
+                        "--depth" => {
+                            let n: usize = v
+                                .parse()
+                                .map_err(|_| format!("invalid --depth value '{}'", v))?;
+                            if n > 16 {
+                                return Err("--depth must be between 0 and 16".to_string());
+                            }
+                            opts.crawl_depth = n;
+                        }
+                        "--max-pages" => {
+                            let n: usize = v
+                                .parse()
+                                .map_err(|_| format!("invalid --max-pages value '{}'", v))?;
+                            if n == 0 {
+                                return Err("--max-pages must be greater than 0".to_string());
+                            }
+                            opts.max_pages = n;
                         }
                         "--max-chars" => {
                             let n: usize = v
@@ -494,18 +600,55 @@ where
         i += 1;
     }
 
+    let subcmd = positional.first().map(|s| s.as_str());
+    let has_explicit_mode = dump_format.is_some()
+        || screenshot_path.is_some()
+        || agent_mode
+        || serve_addr.is_some();
+
+    let (mcp_mode, short_subcmd) = if !has_explicit_mode {
+        match subcmd {
+            Some("mcp") => {
+                positional.remove(0);
+                (true, None)
+            }
+            Some("get") => {
+                positional.remove(0);
+                (false, Some("get"))
+            }
+            Some("data") => {
+                positional.remove(0);
+                (false, Some("data"))
+            }
+            Some("crawl") => {
+                positional.remove(0);
+                (false, Some("crawl"))
+            }
+            Some("shot") => {
+                positional.remove(0);
+                (false, Some("shot"))
+            }
+            _ => (false, None),
+        }
+    } else if subcmd == Some("mcp") {
+        positional.remove(0);
+        (true, None)
+    } else {
+        (false, None)
+    };
+
+    if matches!(short_subcmd, Some("get") | Some("data") | Some("crawl")) && !profile_explicit {
+        profile = RuntimeProfile::Ai;
+    }
+
     opts.profile = profile;
     let profile_defaults = Options::for_profile(profile);
     opts.allow_http = allow_http_override.unwrap_or(profile_defaults.allow_http);
     opts.block_trackers = block_override.unwrap_or(profile_defaults.block_trackers);
     opts.enable_js = js_override.unwrap_or(profile_defaults.enable_js);
+    opts.js_auto = js_auto;
     opts.fetch_css = css_override.unwrap_or(profile_defaults.fetch_css);
     opts.main_only = main_only_override.unwrap_or(profile_defaults.main_only);
-
-    let mcp_mode = positional.first().map(|s| s.as_str()) == Some("mcp");
-    if mcp_mode {
-        positional.remove(0);
-    }
 
     let mode_count = usize::from(dump_format.is_some())
         + usize::from(screenshot_path.is_some())
@@ -530,6 +673,46 @@ where
         }
         opts.headless = true;
         Mode::Mcp
+    } else if let Some(cmd) = short_subcmd {
+        opts.headless = true;
+        match cmd {
+            "get" => {
+                if positional.is_empty() && !opts.read_stdin {
+                    return Err("get requires at least one <url> or --stdin".to_string());
+                }
+                Mode::Dump {
+                    format: DumpFormat::Markdown,
+                    urls: positional,
+                }
+            }
+            "data" => {
+                if positional.is_empty() && !opts.read_stdin {
+                    return Err("data requires at least one <url> or --stdin".to_string());
+                }
+                Mode::Dump {
+                    format: DumpFormat::Data,
+                    urls: positional,
+                }
+            }
+            "crawl" => {
+                if positional.len() != 1 {
+                    return Err("crawl requires exactly one seed <url>".to_string());
+                }
+                Mode::Crawl {
+                    seed_url: positional.remove(0),
+                    format: DumpFormat::Jsonl,
+                }
+            }
+            "shot" => {
+                if positional.len() != 2 {
+                    return Err("shot requires <url> <out.png|out.ppm>".to_string());
+                }
+                let url = positional.remove(0);
+                let out_path = positional.remove(0);
+                Mode::Screenshot { out_path, url }
+            }
+            _ => unreachable!(),
+        }
     } else if let Some(format) = dump_format {
         if positional.is_empty() && !opts.read_stdin {
             return Err("--dump requires at least one <url> argument or --stdin".to_string());
@@ -594,12 +777,22 @@ bareweb - minimal, zero-Google, privacy-first browser & AI-agent engine
 
 USAGE:
   bareweb [OPTIONS] [url]
-  bareweb --headless --dump [text|markdown|json|agent|links] <url> [url...] [OPTIONS]
+  bareweb get <url> [OPTIONS]
+  bareweb data <url> [OPTIONS]
+  bareweb crawl <url> [--depth N] [--max-pages N] [OPTIONS]
+  bareweb shot <url> <out.png|out.ppm> [OPTIONS]
+  bareweb --headless --dump [text|markdown|json|agent|links|data|jsonl] <url> [url...] [OPTIONS]
   bareweb --headless --dump markdown -j 4 <url> [url...] [OPTIONS]
   bareweb --headless --screenshot <out.png|out.ppm> <url> [OPTIONS]
   bareweb --headless --agent [OPTIONS]
   bareweb --headless --serve <addr> [--token <tok>] [OPTIONS]
   bareweb mcp [OPTIONS]
+
+SHORT COMMANDS (AI-ready defaults):
+  get <url>...             Clean main-content Markdown (--profile ai)
+  data <url>...            Structured zero-JS JSON (meta, OG, JSON-LD, __NEXT_DATA__, md)
+  crawl <url>              Same-domain BFS crawler streaming JSONL (--depth, --max-pages)
+  shot <url> <out.png>     Clean viewport screenshot
 
 MODES:
   <url>                    Interactive terminal browser (single-key TTY or line prompt)
@@ -614,6 +807,11 @@ MODES:
   --full                   Disable boilerplate stripping (overrides --profile ai default)
   --max-chars <N>          Truncate extracted text/markdown to N characters
   --max-tokens <N>         Approximate token budget (~4 chars/token) for extracted output
+  --selector <css>         Extract content exclusively from elements matching CSS selector
+  --chunk <N>              Split markdown into RAG-ready chunks (~N chars each)
+  --depth <N>              Max BFS link depth for `crawl` (0..=16, default: 1)
+  --max-pages <N>          Max pages fetched by `crawl` (default: 50)
+  --allow-subdomains       Allow `crawl` to follow subdomains of the seed host
   -j, --jobs <N>           Parallel page workers for multi-URL --dump (1..=64, default 1)
   --screenshot <path> <url> Render the page viewport to .png or .ppm (no chrome bar)
                            Default build: 8x16 bitmap font and [img: alt] placeholders
@@ -639,6 +837,7 @@ PROFILE & PRIVACY OPTIONS:
   --no-css                 Skip fetching external <link rel=\"stylesheet\"> files
   --css                    Re-enable fetching external stylesheets (overrides --profile ai)
   --js                     Enable sandboxed QuickJS-ng engine (compat default: ON)
+  --js-auto                Zero-JS first; retry with QuickJS only on detected SPA shells
   --no-js                  Disable JavaScript even in --profile compat
   --js-mem <mb>            QuickJS-ng memory limit in MB (default: 16)
   --js-timeout <ms>        QuickJS-ng per-turn timeout in ms (default: 2000)
@@ -1073,5 +1272,85 @@ mod tests {
 
         assert!(parse_args(["--max-chars", "0", "--dump", "text", "https://x"]).is_err());
         assert!(parse_args(["--max-tokens", "0", "--dump", "text", "https://x"]).is_err());
+    }
+
+    #[test]
+    fn parse_short_subcommands_selector_chunk_and_js_auto() {
+        let g = parse_args(["get", "https://example.org", "--selector", "main p", "--chunk", "500", "--js-auto"]).unwrap();
+        assert_eq!(g.options.profile, RuntimeProfile::Ai);
+        assert_eq!(g.options.selector.as_deref(), Some("main p"));
+        assert_eq!(g.options.chunk_size, Some(500));
+        assert!(g.options.js_auto);
+        assert!(!g.options.enable_js);
+        assert_eq!(
+            g.mode,
+            Mode::Dump {
+                format: DumpFormat::Markdown,
+                urls: vec!["https://example.org".to_string()]
+            }
+        );
+
+        let d = parse_args(["data", "https://example.org"]).unwrap();
+        assert_eq!(d.options.profile, RuntimeProfile::Ai);
+        assert_eq!(
+            d.mode,
+            Mode::Dump {
+                format: DumpFormat::Data,
+                urls: vec!["https://example.org".to_string()]
+            }
+        );
+
+        let c = parse_args(["crawl", "https://docs.example.org", "--depth", "2", "--max-pages", "25", "--allow-subdomains"]).unwrap();
+        assert_eq!(c.options.profile, RuntimeProfile::Ai);
+        assert_eq!(c.options.crawl_depth, 2);
+        assert_eq!(c.options.max_pages, 25);
+        assert!(c.options.allow_subdomains);
+        assert_eq!(
+            c.mode,
+            Mode::Crawl {
+                seed_url: "https://docs.example.org".to_string(),
+                format: DumpFormat::Jsonl
+            }
+        );
+
+        let s = parse_args(["shot", "https://example.org", "out.png"]).unwrap();
+        assert_eq!(
+            s.mode,
+            Mode::Screenshot {
+                out_path: "out.png".to_string(),
+                url: "https://example.org".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn parse_new_ai_edge_cases_and_validation() {
+        let eq = parse_args([
+            "get",
+            "--profile",
+            "compat",
+            "--js=auto",
+            "--selector=article h1",
+            "--chunk=240",
+            "--depth=0",
+            "--max-pages=10",
+            "https://example.org",
+        ])
+        .unwrap();
+        assert_eq!(eq.options.profile, RuntimeProfile::Compat);
+        assert!(eq.options.js_auto);
+        assert!(!eq.options.enable_js);
+        assert_eq!(eq.options.selector.as_deref(), Some("article h1"));
+        assert_eq!(eq.options.chunk_size, Some(240));
+        assert_eq!(eq.options.crawl_depth, 0);
+        assert_eq!(eq.options.max_pages, 10);
+
+        assert!(parse_args(["get", "https://x", "--chunk", "0"]).is_err());
+        assert!(parse_args(["crawl", "https://x", "--depth", "17"]).is_err());
+        assert!(parse_args(["crawl", "https://x", "--max-pages", "0"]).is_err());
+        assert!(parse_args(["crawl"]).is_err());
+        assert!(parse_args(["crawl", "https://a", "https://b"]).is_err());
+        assert!(parse_args(["shot", "https://x"]).is_err());
+        assert!(parse_args(["get"]).is_err());
     }
 }

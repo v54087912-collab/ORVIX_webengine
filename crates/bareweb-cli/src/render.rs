@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::args::DumpFormat;
 use bareweb_agent::{read_rss_kb, stringify, BrowserSession, JsonValue};
-use bareweb_dom::{format_agent_snapshot, truncate_to_chars, Color, PageSnapshot};
+use bareweb_dom::{chunk_markdown, format_agent_snapshot, truncate_to_chars, Color, PageSnapshot};
 use bareweb_layout::{draw_chrome_bar, render_layout, CHROME_BAR_HEIGHT};
 
 /// Reads resident set size (VmRSS) in KB from `/proc/self/statm` / `/proc/self/status` on Linux.
@@ -137,35 +137,66 @@ pub fn format_interactive_text(snapshot: &PageSnapshot) -> String {
     out
 }
 
-/// Formats a page snapshot with optional character truncation budget and timing metadata.
-pub fn format_dump_with_budget(
+/// Extra formatting options for AI dump modes.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct DumpOptions<'a> {
+    pub max_chars: Option<usize>,
+    pub elapsed_ms: Option<u64>,
+    pub selector: Option<&'a str>,
+    pub chunk_size: Option<usize>,
+    pub js_fallback_used: bool,
+}
+
+/// Formats a page snapshot with optional selector filtering, chunking, and character budget.
+pub fn format_dump_with_options(
     session: &mut BrowserSession,
     format: DumpFormat,
-    max_chars: Option<usize>,
-    elapsed_ms: Option<u64>,
+    opts: &DumpOptions<'_>,
 ) -> Result<String, String> {
-    let apply_budget = |s: String| match max_chars {
+    let apply_budget = |s: String| match opts.max_chars {
         Some(n) => truncate_to_chars(&s, n),
         None => s,
     };
+    let selected = opts.selector.map(|sel| session.extract_selector(sel));
     match format {
         DumpFormat::Text => {
-            let snap = session
-                .snapshot
-                .as_ref()
-                .ok_or_else(|| "no page loaded".to_string())?;
-            let mut s = apply_budget(snap.text.clone());
+            let base_text = match selected {
+                Some((t, _)) => t,
+                None => session
+                    .snapshot
+                    .as_ref()
+                    .ok_or_else(|| "no page loaded".to_string())?
+                    .text
+                    .clone(),
+            };
+            let mut s = apply_budget(base_text);
             if !s.ends_with('\n') {
                 s.push('\n');
             }
             Ok(s)
         }
         DumpFormat::Markdown => {
-            let snap = session
-                .snapshot
-                .as_ref()
-                .ok_or_else(|| "no page loaded".to_string())?;
-            let mut s = apply_budget(snap.markdown.clone());
+            let base_md = match selected {
+                Some((_, m)) => m,
+                None => session
+                    .snapshot
+                    .as_ref()
+                    .ok_or_else(|| "no page loaded".to_string())?
+                    .markdown
+                    .clone(),
+            };
+            let budgeted = apply_budget(base_md);
+            let mut s = match opts.chunk_size {
+                Some(n) => {
+                    let chunks = chunk_markdown(&budgeted, n);
+                    if chunks.is_empty() {
+                        String::new()
+                    } else {
+                        chunks.join("\n\n---\n\n")
+                    }
+                }
+                None => budgeted,
+            };
             if !s.ends_with('\n') {
                 s.push('\n');
             }
@@ -199,29 +230,29 @@ pub fn format_dump_with_budget(
             if session.snapshot.is_none() {
                 return Err("no page loaded".to_string());
             }
-            let obj = build_ai_record(session, max_chars, elapsed_ms);
+            let obj = build_ai_record(session, opts);
             Ok(format!("{}\n", stringify(&obj)))
         }
     }
 }
 
 /// Builds a compact, AI-ready JSON record combining zero-JS structured metadata
-/// with extracted markdown.
-pub fn build_ai_record(
-    session: &BrowserSession,
-    max_chars: Option<usize>,
-    elapsed_ms: Option<u64>,
-) -> JsonValue {
+/// with extracted markdown, optional selector filtering, and RAG chunks.
+pub fn build_ai_record(session: &BrowserSession, opts: &DumpOptions<'_>) -> JsonValue {
     let meta = session.structured_data_json();
-    let (title, markdown, links_count) = match session.snapshot.as_ref() {
+    let (title, raw_md, links_count) = match session.snapshot.as_ref() {
         Some(snap) => {
-            let md = match max_chars {
-                Some(n) => truncate_to_chars(&snap.markdown, n),
+            let md = match opts.selector {
+                Some(sel) => session.extract_selector(sel).1,
                 None => snap.markdown.clone(),
             };
             (snap.title.clone(), md, snap.links.len())
         }
         None => (String::new(), String::new(), 0),
+    };
+    let markdown = match opts.max_chars {
+        Some(n) => truncate_to_chars(&raw_md, n),
+        None => raw_md,
     };
     let mut fields = vec![
         ("url", JsonValue::string(&session.current_url)),
@@ -229,11 +260,19 @@ pub fn build_ai_record(
         ("status", JsonValue::Number(session.current_status as f64)),
         ("title", JsonValue::string(&title)),
         ("spa_shell", JsonValue::Bool(session.is_spa_shell())),
+        ("js_used", JsonValue::Bool(opts.js_fallback_used || session.stats().js_enabled)),
         ("markdown", JsonValue::string(&markdown)),
         ("links_count", JsonValue::Number(links_count as f64)),
         ("meta", meta),
     ];
-    if let Some(ms) = elapsed_ms {
+    if let Some(chunk_sz) = opts.chunk_size {
+        let chunks = chunk_markdown(&markdown, chunk_sz)
+            .into_iter()
+            .map(JsonValue::string)
+            .collect();
+        fields.push(("chunks", JsonValue::Array(chunks)));
+    }
+    if let Some(ms) = opts.elapsed_ms {
         fields.push(("elapsed_ms", JsonValue::Number(ms as f64)));
     }
     if let Some(rss) = rss_kb() {

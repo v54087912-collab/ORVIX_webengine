@@ -324,6 +324,55 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             m = re.search(r"RSS memory:\s+([^\n]+)", r.stderr)
             return f"RSS={m.group(1).strip() if m else 'n/a'}"
 
+        def chk_short_subcommands_selector_chunk():
+            r_get = subprocess.run(
+                [bin_str, "get", f"{base}/structured.html", "--selector", "main h1"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_get.returncode == 0, r_get.stderr
+            assert "Structured Heading" in r_get.stdout and "DROP_ME_NAV" not in r_get.stdout
+
+            r_data = subprocess.run(
+                [bin_str, "data", f"{base}/article.html", "--chunk", "600"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_data.returncode == 0, r_data.stderr
+            obj = json.loads(r_data.stdout)
+            assert len(obj.get("chunks", [])) >= 2, "expected RAG chunks"
+
+            r_crawl = subprocess.run(
+                [bin_str, "crawl", f"{base}/crawl/0.html", "--depth", "1", "--max-pages", "3"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_crawl.returncode == 0, r_crawl.stderr
+            rows = [json.loads(line) for line in r_crawl.stdout.strip().splitlines() if line.strip()]
+            assert len(rows) >= 2 and all(x.get("ok") for x in rows), f"crawl rows={len(rows)}"
+            return f"get/--selector OK, data/--chunk ({len(obj['chunks'])} chunks), crawl ({len(rows)} pages)"
+
+        def chk_js_auto():
+            spa_js = (
+                "<!doctype html><html><body><div id='__next'></div>"
+                "<script>document.getElementById('__next').textContent='HYDRATED_OK';</script>"
+                "</body></html>"
+            )
+            (root / "spa_js.html").write_text(spa_js, encoding="utf-8")
+            r = subprocess.run(
+                [bin_str, "data", f"{base}/spa_js.html", "--js-auto"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r.returncode == 0, r.stderr
+            obj = json.loads(r.stdout)
+            assert obj.get("js_used") is True and "HYDRATED_OK" in obj.get("markdown", ""), r.stdout[:300]
+            return "SPA auto-detected and hydrated via QuickJS-ng"
+
         for name, fn in [
             (f"{label}: version", chk_version),
             (f"{label}: help flags", chk_help),
@@ -331,6 +380,8 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             (f"{label}: QuickJS-ng DOM (40 li + sum=820)", chk_js_dom),
             (f"{label}: zero-JS structured data (JSON-LD/OG/NEXT)", chk_structured_data),
             (f"{label}: SPA shell + --max-tokens budget", chk_spa_and_budget),
+            (f"{label}: short cmds (get/data/crawl) + --selector/--chunk", chk_short_subcommands_selector_chunk),
+            (f"{label}: adaptive --js-auto SPA hydration", chk_js_auto),
             (f"{label}: 100-page streaming JSONL crawl (-j 4)", chk_crawl_jsonl),
             (f"{label}: privacy HTTPS-only guard", chk_privacy_block),
             (f"{label}: PNG screenshot 800x480", chk_screenshot),

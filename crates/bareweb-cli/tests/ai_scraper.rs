@@ -1,0 +1,205 @@
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::process::{Command, Stdio};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::thread;
+use std::time::Duration;
+
+fn start_test_server() -> (String, Arc<AtomicBool>, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().unwrap();
+    listener
+        .set_nonblocking(true)
+        .expect("set nonblocking listener");
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_bg = Arc::clone(&stop);
+
+    let handle = thread::spawn(move || {
+        while !stop_bg.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+
+                    let (status, ct, body) = match path {
+                        "/" | "/index.html" => (
+                            "200 OK",
+                            "text/html",
+                            concat!(
+                                "<!doctype html><html><head>",
+                                "<title>Home</title>",
+                                "<meta name=\"description\" content=\"Home desc\">",
+                                "<meta property=\"og:title\" content=\"OG Home\">",
+                                "<script type=\"application/ld+json\">{\"@type\":\"WebPage\",\"name\":\"Home\"}</script>",
+                                "<script id=\"__NEXT_DATA__\" type=\"application/json\">{\"ok\":true}</script>",
+                                "</head><body>",
+                                "<nav><a href=\"/nav-noise\">NAV_NOISE</a></nav>",
+                                "<main><h1>Main Title</h1>",
+                                "<p class=\"price\">$42</p>",
+                                "<p>Primary body content paragraph one with useful details for AI extraction.</p>",
+                                "<p>Primary body content paragraph two with additional details for chunk splitting.</p>",
+                                "<p>Primary body content paragraph three with closing remarks for the test suite.</p>",
+                                "<a href=\"/page2.html\">Next Page</a> ",
+                                "<a href=\"/logo.png\">Logo Asset</a> ",
+                                "<a href=\"https://external.invalid/out\">External</a>",
+                                "</main><footer>FOOTER_NOISE</footer></body></html>"
+                            ),
+                        ),
+                        "/page2.html" => (
+                            "200 OK",
+                            "text/html",
+                            "<!doctype html><html><head><title>Page 2</title></head><body><main><h1>Second Page</h1><p>Content reached via BFS crawl link.</p></main></body></html>",
+                        ),
+                        "/spa.html" => (
+                            "200 OK",
+                            "text/html",
+                            "<!doctype html><html><head><title>SPA</title></head><body><div id=\"__next\"></div><script>document.getElementById('__next').textContent='HYDRATED_OK';</script></body></html>",
+                        ),
+                        _ => (
+                            "404 Not Found",
+                            "text/html",
+                            "<!doctype html><html><body><p>Not found</p></body></html>",
+                        ),
+                    };
+
+                    let resp = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    (format!("http://{addr}"), stop, handle)
+}
+
+#[test]
+fn short_subcommands_selector_chunk_js_auto_and_crawl() {
+    let (base, stop, handle) = start_test_server();
+    let bin = env!("CARGO_BIN_EXE_bareweb");
+
+    // 1. `get --selector`: strips noise and extracts matching element only.
+    let get_out = Command::new(bin)
+        .args(["get", &format!("{base}/"), "--selector", ".price"])
+        .output()
+        .expect("run bareweb get");
+    assert!(
+        get_out.status.success(),
+        "get failed: {}",
+        String::from_utf8_lossy(&get_out.stderr)
+    );
+    let get_stdout = String::from_utf8_lossy(&get_out.stdout);
+    assert!(get_stdout.contains("$42"));
+    assert!(!get_stdout.contains("NAV_NOISE"));
+    assert!(!get_stdout.contains("FOOTER_NOISE"));
+
+    // 2. `data --chunk`: zero-JS structured metadata + RAG chunks.
+    let data_out = Command::new(bin)
+        .args(["data", &format!("{base}/"), "--chunk", "90"])
+        .output()
+        .expect("run bareweb data");
+    assert!(
+        data_out.status.success(),
+        "data failed: {}",
+        String::from_utf8_lossy(&data_out.stderr)
+    );
+    let data_stdout = String::from_utf8_lossy(&data_out.stdout);
+    assert!(data_stdout.contains("\"og:title\":\"OG Home\""));
+    assert!(data_stdout.contains("\"json_ld\""));
+    assert!(data_stdout.contains("\"__NEXT_DATA__\""));
+    assert!(data_stdout.contains("\"chunks\":["));
+    assert!(data_stdout.contains("\"js_used\":false"));
+
+    // 3. `data --js-auto`: detects SPA shell and hydrates via QuickJS-ng.
+    let spa_out = Command::new(bin)
+        .args(["data", &format!("{base}/spa.html"), "--js-auto"])
+        .output()
+        .expect("run bareweb data --js-auto");
+    assert!(
+        spa_out.status.success(),
+        "spa --js-auto failed: {}",
+        String::from_utf8_lossy(&spa_out.stderr)
+    );
+    let spa_stdout = String::from_utf8_lossy(&spa_out.stdout);
+    assert!(spa_stdout.contains("\"js_used\":true"));
+    assert!(spa_stdout.contains("HYDRATED_OK"));
+
+    // 4. `crawl`: same-domain BFS follows /page2.html, skips /logo.png & external host.
+    let crawl_out = Command::new(bin)
+        .args([
+            "crawl",
+            &format!("{base}/index.html"),
+            "--depth",
+            "1",
+            "--max-pages",
+            "5",
+        ])
+        .output()
+        .expect("run bareweb crawl");
+    assert!(
+        crawl_out.status.success(),
+        "crawl failed: {}",
+        String::from_utf8_lossy(&crawl_out.stderr)
+    );
+    let crawl_lines: Vec<&str> = std::str::from_utf8(&crawl_out.stdout)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    assert_eq!(crawl_lines.len(), 2, "expected index + page2 only, got {:?}", crawl_lines);
+    assert!(crawl_lines.iter().any(|l| l.contains("Main Title")));
+    assert!(crawl_lines.iter().any(|l| l.contains("Second Page")));
+
+    // 5. Streaming JSONL `--stdin --dedup -j 2` with error isolation.
+    let mut child = Command::new(bin)
+        .args([
+            "--profile",
+            "ai",
+            "--dump",
+            "jsonl",
+            "--stdin",
+            "--dedup",
+            "-j",
+            "2",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn jsonl crawl");
+    {
+        let stdin = child.stdin.as_mut().expect("stdin pipe");
+        writeln!(stdin, "{base}/index.html").unwrap();
+        writeln!(stdin, "{base}/index.html").unwrap();
+        writeln!(stdin, "https://nonexistent.bareweb-test.invalid").unwrap();
+    }
+    let batch_out = child.wait_with_output().expect("wait jsonl crawl");
+    assert!(batch_out.status.success());
+    let batch_lines: Vec<&str> = std::str::from_utf8(&batch_out.stdout)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    assert_eq!(batch_lines.len(), 2, "expected 1 deduped ok + 1 error line");
+    assert!(batch_lines.iter().any(|l| l.contains("\"ok\":true")));
+    assert!(batch_lines.iter().any(|l| l.contains("\"ok\":false")));
+
+    stop.store(true, Ordering::Relaxed);
+    let _ = handle.join();
+}

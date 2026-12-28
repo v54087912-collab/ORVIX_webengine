@@ -306,6 +306,120 @@ pub fn truncate_to_chars(s: &str, max_chars: usize) -> String {
     s.to_string()
 }
 
+/// Splits Markdown into RAG-friendly chunks of up to `max_chars` characters,
+/// preferring heading boundaries (`# `..`###### `) and paragraph breaks.
+pub fn chunk_markdown(md: &str, max_chars: usize) -> Vec<String> {
+    if max_chars == 0 || md.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut chunks: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut current_len = 0usize;
+
+    for block in md.split("\n\n") {
+        let block = block.trim();
+        if block.is_empty() {
+            continue;
+        }
+        let block_len = block.chars().count();
+        let is_heading = block.starts_with('#')
+            && block
+                .bytes()
+                .take_while(|&b| b == b'#')
+                .count()
+                <= 6
+            && block.as_bytes().get(block.bytes().take_while(|&b| b == b'#').count()) == Some(&b' ');
+
+        let sep_len = if current.is_empty() { 0 } else { 2 };
+        let should_flush = !current.is_empty()
+            && ((is_heading && current_len >= max_chars / 3)
+                || current_len + sep_len + block_len > max_chars);
+
+        if should_flush {
+            chunks.push(current.trim().to_string());
+            current.clear();
+            current_len = 0;
+        }
+
+        if block_len > max_chars && current.is_empty() {
+            // Hard-split oversized single blocks on UTF-8 char boundaries.
+            let mut start = 0usize;
+            let mut chars_in_slice = 0usize;
+            for (idx, ch) in block.char_indices() {
+                if chars_in_slice == max_chars {
+                    let piece = block[start..idx].trim();
+                    if !piece.is_empty() {
+                        chunks.push(piece.to_string());
+                    }
+                    start = idx;
+                    chars_in_slice = 0;
+                }
+                let _ = ch;
+                chars_in_slice += 1;
+            }
+            let tail = block[start..].trim();
+            if !tail.is_empty() {
+                current.push_str(tail);
+                current_len = tail.chars().count();
+            }
+        } else {
+            if !current.is_empty() {
+                current.push_str("\n\n");
+                current_len += 2;
+            }
+            current.push_str(block);
+            current_len += block_len;
+        }
+    }
+
+    if !current.trim().is_empty() {
+        chunks.push(current.trim().to_string());
+    }
+    chunks
+}
+
+/// Extracts clean `(text, markdown)` exclusively from elements matching `selector`.
+pub fn extract_selector_content(
+    doc: &Document,
+    base_url: &str,
+    selector: &str,
+    options: ExtractOptions,
+) -> (String, String) {
+    let effective_base = match doc.base_url() {
+        Some(ref b) => resolve_url(base_url, b),
+        None => base_url.to_string(),
+    };
+    let matches = doc.query_selector_all(selector);
+    if matches.is_empty() {
+        return (String::new(), String::new());
+    }
+    let mut text_buf = String::new();
+    let mut md_buf = String::new();
+    let mut elements = Vec::new();
+    let mut links = Vec::new();
+    let mut list_stack: Vec<ListKind> = Vec::new();
+    let mut form_stack: Vec<NodeId> = Vec::new();
+    let mut ctx = ExtractCtx {
+        doc,
+        base_url: &effective_base,
+        text: &mut text_buf,
+        md: &mut md_buf,
+        elements: &mut elements,
+        links: &mut links,
+        list_stack: &mut list_stack,
+        form_stack: &mut form_stack,
+        blockquote_depth: 0,
+        in_pre: false,
+        main_only: options.main_only,
+    };
+    for node_id in matches {
+        ensure_blank_line(ctx.text);
+        ensure_blank_line(ctx.md);
+        extract_node(&mut ctx, node_id);
+    }
+    (clean_multiline(&text_buf), clean_multiline(&md_buf))
+}
+
 /// Extracts metadata, OpenGraph tags, `<script type="application/ld+json">`, and common
 /// embedded JSON state blobs (`__NEXT_DATA__`, `__NUXT_DATA__`, `__INITIAL_STATE__`)
 /// directly from HTML without running JavaScript.
@@ -573,12 +687,30 @@ fn is_hidden_node(doc: &Document, id: NodeId) -> bool {
             if attrs.iter().any(|(k, _)| k == "hidden") {
                 return true;
             }
+            if let Some((_, style_val)) = attrs.iter().find(|(k, _)| k == "style") {
+                if inline_style_hides_element(style_val) {
+                    return true;
+                }
+            }
             false
         }
         NodeKind::Comment(_) => true,
         NodeKind::ShadowRoot { .. } | NodeKind::DocumentFragment => false,
         _ => false,
     }
+}
+
+fn inline_style_hides_element(style: &str) -> bool {
+    for decl in style.split(';') {
+        if let Some((prop, val)) = decl.split_once(':') {
+            if prop.trim().eq_ignore_ascii_case("display")
+                && val.trim().eq_ignore_ascii_case("none")
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
@@ -1661,5 +1793,55 @@ mod tests {
         let truncated = truncate_to_chars("hello 🌍 world", 7);
         assert!(truncated.starts_with("hello 🌍"));
         assert!(truncated.ends_with("…[truncated]"));
+    }
+
+    #[test]
+    fn chunks_markdown_on_headings_and_extracts_selector() {
+        let md = "# Intro\n\nShort intro paragraph.\n\n## Details\n\nMore detailed content here for chunk testing.\n\n## End\n\nClosing paragraph.";
+        let chunks = chunk_markdown(md, 60);
+        assert!(chunks.len() >= 2);
+        assert!(chunks[0].starts_with("# Intro"));
+        assert!(chunks.iter().any(|c| c.contains("Closing paragraph")));
+
+        let doc = parse_html(
+            r#"<html><body><div class="noise">Skip me</div><p class="price">$42</p><p class="price">$99</p></body></html>"#,
+        );
+        let (text, out_md) = extract_selector_content(
+            &doc,
+            "https://example.org/",
+            ".price",
+            ExtractOptions::default(),
+        );
+        assert!(text.contains("$42") && text.contains("$99"));
+        assert!(!text.contains("Skip me"));
+        assert!(out_md.contains("$42") && out_md.contains("$99"));
+    }
+
+    #[test]
+    fn inline_display_none_hidden_without_css_cascade() {
+        let doc = parse_html(
+            r#"<html><body>
+                <p>VISIBLE_OK</p>
+                <div style="display: none">HIDDEN_ONE</div>
+                <span style="color:red; DISPLAY:none;">HIDDEN_TWO</span>
+                <div style="display: block">VISIBLE_TWO</div>
+            </body></html>"#,
+        );
+        // Deliberately do NOT call apply_styles(&mut doc, &[]).
+        let snap = build_snapshot(&doc, "https://example.org/");
+        assert!(snap.text.contains("VISIBLE_OK"));
+        assert!(snap.text.contains("VISIBLE_TWO"));
+        assert!(!snap.text.contains("HIDDEN_ONE"));
+        assert!(!snap.text.contains("HIDDEN_TWO"));
+    }
+
+    #[test]
+    fn chunks_markdown_splits_oversized_single_block() {
+        let big = "a🌍b ".repeat(30);
+        let chunks = chunk_markdown(&big, 25);
+        assert!(chunks.len() >= 4, "expected multiple chunks, got {}", chunks.len());
+        for c in &chunks {
+            assert!(c.chars().count() <= 25, "chunk too long: {}", c.chars().count());
+        }
     }
 }
