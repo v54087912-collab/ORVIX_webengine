@@ -59,12 +59,25 @@ impl Url {
             });
         }
 
-        // Special-case file:// URLs.
+        // Special-case file:// URLs (POSIX paths plus Windows drive / \\?\ verbatim paths).
         if scheme == "file" {
             let after_slashes = rest.strip_prefix("//").unwrap_or(rest);
             let (before_frag, fragment) = split_fragment(after_slashes);
             let (before_query, query) = split_query(before_frag);
-            let (host, path) = if before_query.starts_with('/') {
+            let stripped_verbatim = before_query
+                .strip_prefix(r"\\?\")
+                .or_else(|| before_query.strip_prefix("//?/"))
+                .unwrap_or(before_query);
+            let is_win_drive = |p: &str| {
+                let b = p.as_bytes();
+                b.len() >= 3
+                    && b[0].is_ascii_alphabetic()
+                    && b[1] == b':'
+                    && (b[2] == b'\\' || b[2] == b'/')
+            };
+            let (host, path) = if is_win_drive(stripped_verbatim) {
+                (String::new(), stripped_verbatim.replace('\\', "/"))
+            } else if before_query.starts_with('/') {
                 (String::new(), before_query.to_string())
             } else if let Some(slash) = before_query.find('/') {
                 let h = before_query[..slash].to_ascii_lowercase();

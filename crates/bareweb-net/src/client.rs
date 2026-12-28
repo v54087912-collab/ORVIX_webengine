@@ -329,7 +329,21 @@ impl HttpClient {
     }
 
     fn handle_file(&self, url: &Url) -> Result<Response> {
-        let decoded_path = String::from_utf8_lossy(&percent_decode_bytes(&url.path)).into_owned();
+        let mut decoded_path =
+            String::from_utf8_lossy(&percent_decode_bytes(&url.path)).into_owned();
+        // On Windows, strip leading `/` from `/C:/path` file URLs and strip `\\?\` when formatting.
+        #[cfg(windows)]
+        {
+            let b = decoded_path.as_bytes();
+            if b.len() >= 4
+                && b[0] == b'/'
+                && b[1].is_ascii_alphabetic()
+                && b[2] == b':'
+                && (b[3] == b'/' || b[3] == b'\\')
+            {
+                decoded_path.remove(0);
+            }
+        }
         let path = Path::new(&decoded_path);
         let canonical = path.canonicalize().map_err(|e| {
             NetError::Io(io::Error::new(
@@ -352,8 +366,13 @@ impl HttpClient {
             return Err(NetError::ResponseTooLarge(self.policy.max_response_bytes));
         }
         let content_type = guess_content_type(&canonical);
+        let canonical_str = canonical.display().to_string();
+        let clean_canonical = canonical_str
+            .strip_prefix(r"\\?\")
+            .unwrap_or(&canonical_str)
+            .replace('\\', "/");
         Ok(Response {
-            url: format!("file://{}", canonical.display()),
+            url: format!("file://{}", clean_canonical),
             status: 200,
             headers: vec![
                 ("Content-Type".to_string(), content_type.to_string()),
