@@ -27,7 +27,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./site.webmanifest">
   <link rel="canonical" href="https://v54087912-collab.github.io/webengine/">
-  <link rel="stylesheet" href="./assets/style.css">
+  <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
+  <link rel="stylesheet" href="./assets/style.css?v=3">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -46,12 +47,15 @@
   <header class="site-nav">
     <div class="container nav-inner">
       <a class="brand" href="./">
-        <img src="./assets/icon-192.png" alt="ORVIX logo">
+        <img src="./assets/icon-192.png" alt="ORVIX">
         <span>ORVIX</span>
       </a>
+      <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
       <nav class="nav-links">
-        <a href="#features">Features</a>
         <a href="#commands">CLI</a>
+        <a href="#features">Features</a>
         <a href="#downloads">Downloads</a>
         <a href="#faq">FAQ</a>
         <a href="./docs/">Docs</a>
@@ -64,23 +68,29 @@
   <main>
     <section class="hero">
       <div class="container">
-        <img class="hero-logo" src="./assets/logo.png" alt="ORVIX">
-        <span class="pill">v0.1 &bull; Pure Rust &bull; 0 crates.io dependencies</span>
-        <h1>The <span class="grad">2.9 MB</span> web engine built for AI agents &amp; humans.</h1>
+        <div class="hero-logo-wrap">
+          <img class="hero-logo" src="./assets/logo.png" alt="ORVIX Logo">
+        </div>
+        <div class="pill"><span class="pill-dot"></span>v0.1 &middot; Pure Rust &middot; 0 crates.io deps</div>
+        <h1>The <span class="grad">2.9 MB</span> web engine built for AI &amp; speed.</h1>
         <p class="lead">
-          No Chromium. No Blink. No V8. No telemetry. ORVIX scrapes clean Markdown, structured JSON-LD,
-          and RAG chunks in milliseconds — with a sandboxed JS runtime and an 18-tool MCP server built right in.
+          No Chromium. No Blink. No V8. No telemetry. Extract clean Markdown, JSON-LD,
+          and RAG chunks in milliseconds — with sandboxed QuickJS-ng and an 18-tool MCP server built in.
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="./docs/">Read the Docs</a>
-          <a class="btn btn-secondary" href="#downloads">Download Prebuilt</a>
+          <a class="btn btn-secondary" href="#downloads">Downloads</a>
           <a class="btn btn-secondary" href="./llms.txt">AI / llms.txt</a>
         </div>
+        <div class="quick-cmd">
+          <span><span class="prompt">$</span> orvix get https://example.org --max-tokens 1500</span>
+          <button data-copy="orvix get https://example.org --max-tokens 1500">Copy</button>
+        </div>
 
-        <div class="metrics">
+        <div class="metrics reveal">
           <div class="metric"><strong>2.92 MiB</strong><span>Stripped release binary</span></div>
           <div class="metric"><strong>5.6 MB</strong><span>RSS in AI mode (Linux)</span></div>
-          <div class="metric"><strong>2,897 p/s</strong><span>100-page JSONL crawl (-j 4)</span></div>
+          <div class="metric"><strong>2,897 p/s</strong><span>100-page JSONL crawl</span></div>
           <div class="metric"><strong>18 Tools</strong><span>Built-in MCP server</span></div>
         </div>
       </div>
@@ -88,66 +98,70 @@
 
     <section id="commands">
       <div class="container">
-        <div class="section-head">
-          <h2>Built for one-line speed</h2>
-          <p>Short AI-ready subcommands with zero-CSS fast mode, boilerplate stripping, and streaming JSONL out of the box.</p>
+        <div class="section-head reveal">
+          <span class="section-eyebrow">Command Line</span>
+          <h2>One-line scraping. Zero bloat.</h2>
+          <p>Short AI-ready subcommands with zero-CSS fast mode, boilerplate removal, and flat-RAM JSONL streaming.</p>
         </div>
 
-        <div class="terminal">
-          <div class="tab-bar">
-            <button class="tab-btn active" data-tab="get">get</button>
-            <button class="tab-btn" data-tab="data">data</button>
-            <button class="tab-btn" data-tab="crawl">crawl</button>
-            <button class="tab-btn" data-tab="sitemap">sitemap</button>
-            <button class="tab-btn" data-tab="shot">shot</button>
-            <button class="tab-btn" data-tab="mcp">mcp</button>
+        <div class="terminal reveal">
+          <div class="terminal-top">
+            <div class="win-dots"><span></span><span></span><span></span></div>
+            <div class="tab-bar">
+              <button class="tab-btn active" data-tab="get">get</button>
+              <button class="tab-btn" data-tab="data">data</button>
+              <button class="tab-btn" data-tab="crawl">crawl</button>
+              <button class="tab-btn" data-tab="sitemap">sitemap</button>
+              <button class="tab-btn" data-tab="shot">shot</button>
+              <button class="tab-btn" data-tab="mcp">mcp</button>
+            </div>
           </div>
           <div class="tab-panel active" data-panel="get">
             <button class="copy-btn">Copy</button>
-            <pre># Clean main-content Markdown (nav/footer/aside stripped, zero CSS cascade)
-orvix get https://example.org
+            <pre><span class="cm"># Clean main-content Markdown (nav/footer/aside stripped, zero CSS cascade)</span>
+<span class="kw">orvix</span> get https://example.org
 
-# Extract only matching CSS selector with token budget
-orvix get https://example.org --selector "main article" --max-tokens 1500</pre>
+<span class="cm"># DOM-only fast path with CSS selector &amp; token budget</span>
+<span class="kw">orvix</span> get https://example.org <span class="fl">--selector</span> "main article" <span class="fl">--max-tokens</span> 1500</pre>
           </div>
           <div class="tab-panel" data-panel="data">
             <button class="copy-btn">Copy</button>
-            <pre># Zero-JS structured JSON: meta, OG, JSON-LD, __NEXT_DATA__, markdown &amp; RAG chunks
-orvix data https://en.wikipedia.org/wiki/Rust_(programming_language) --chunk 1200
+            <pre><span class="cm"># Zero-JS structured JSON: meta, OG, JSON-LD, __NEXT_DATA__, RAG chunks</span>
+<span class="kw">orvix</span> data https://en.wikipedia.org/wiki/Rust_(programming_language) <span class="fl">--chunk</span> 1200
 
-# Adaptive JS: zero-JS first, boots QuickJS-ng only on empty SPA shells
-orvix data https://example.org --js-auto</pre>
+<span class="cm"># Adaptive JS: zero-JS first, hydrates with QuickJS-ng only on SPA shells</span>
+<span class="kw">orvix</span> data https://example.org <span class="fl">--js-auto</span></pre>
           </div>
           <div class="tab-panel" data-panel="crawl">
             <button class="copy-btn">Copy</button>
-            <pre># Parallel same-domain BFS crawl streaming JSONL + exporting clean .md files
-orvix crawl https://docs.example.org --depth 2 --max-pages 100 -j 4 \
-  --include /docs/ --exclude /login --retries 2 --delay-ms 50 \
-  --progress --out-dir ./docs</pre>
+            <pre><span class="cm"># Parallel same-domain BFS crawl streaming JSONL + exporting .md files</span>
+<span class="kw">orvix</span> crawl https://docs.example.org <span class="fl">--depth</span> 2 <span class="fl">--max-pages</span> 100 <span class="fl">-j</span> 4 \
+  <span class="fl">--include</span> /docs/ <span class="fl">--exclude</span> /login <span class="fl">--retries</span> 2 <span class="fl">--delay-ms</span> 50 \
+  <span class="fl">--progress</span> <span class="fl">--out-dir</span> ./docs</pre>
           </div>
           <div class="tab-panel" data-panel="sitemap">
             <button class="copy-btn">Copy</button>
-            <pre># Parse XML sitemap (+ sitemap index) and parallel-scrape every page as JSONL
-orvix sitemap https://example.org/sitemap.xml -j 4 --max-pages 200 --progress
+            <pre><span class="cm"># Parse XML sitemap (+ sitemap index) and parallel-scrape as JSONL</span>
+<span class="kw">orvix</span> sitemap https://example.org/sitemap.xml <span class="fl">-j</span> 4 <span class="fl">--max-pages</span> 200 <span class="fl">--progress</span>
 
-# Or pipe arbitrary URL lists from stdin with deduplication &amp; error isolation
-cat urls.txt | orvix --profile ai --dump jsonl --stdin --dedup -j 8 --progress</pre>
+<span class="cm"># Pipe any URL list from stdin with dedup &amp; error isolation</span>
+cat urls.txt | <span class="kw">orvix</span> <span class="fl">--profile</span> ai <span class="fl">--dump</span> jsonl <span class="fl">--stdin --dedup -j</span> 8 <span class="fl">--progress</span></pre>
           </div>
           <div class="tab-panel" data-panel="shot">
             <button class="copy-btn">Copy</button>
-            <pre># Clean viewport PNG screenshot (no URL/status chrome bar)
-orvix shot https://example.org out.png --viewport 1280x720
+            <pre><span class="cm"># Clean viewport PNG screenshot (no chrome bar)</span>
+<span class="kw">orvix</span> shot https://example.org out.png <span class="fl">--viewport</span> 1280x720
 
-# Add --chrome to include the top URL/TLS/blocked counter bar
-orvix shot https://example.org out.png --viewport 1280x720 --chrome</pre>
+<span class="cm"># Include the URL/TLS/blocked counter bar</span>
+<span class="kw">orvix</span> shot https://example.org out.png <span class="fl">--viewport</span> 1280x720 <span class="fl">--chrome</span></pre>
           </div>
           <div class="tab-panel" data-panel="mcp">
             <button class="copy-btn">Copy</button>
-            <pre># Register with Claude Code (18 native browser/DOM/JS tools)
+            <pre><span class="cm"># Register with Claude Code (18 native browser/DOM/JS tools)</span>
 claude mcp add orvix -- /absolute/path/to/orvix mcp
 
-# Privacy mode (JS off, HTTPS-only, tracker blocking on)
-orvix mcp --profile privacy</pre>
+<span class="cm"># Strict privacy mode (JS off, HTTPS-only, tracker blocking on)</span>
+<span class="kw">orvix</span> mcp <span class="fl">--profile</span> privacy</pre>
           </div>
         </div>
       </div>
@@ -155,40 +169,53 @@ orvix mcp --profile privacy</pre>
 
     <section id="features">
       <div class="container">
-        <div class="section-head">
-          <h2>Engineered from scratch in Rust</h2>
-          <p>Every layer is tuned for low memory, instant cold starts, and clean AI consumption.</p>
+        <div class="section-head reveal">
+          <span class="section-eyebrow">Capabilities</span>
+          <h2>Engineered from scratch in Rust.</h2>
+          <p>Every layer from TCP socket to PNG encoder is tuned for minimal RAM and maximum throughput.</p>
         </div>
-        <div class="grid-3">
+        <div class="grid-3 reveal">
           <div class="card">
-            <span class="tag">SPEED</span>
+            <div class="icon-box">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            </div>
             <h3>Zero-CSS AI Mode</h3>
-            <p><code>--profile ai</code> skips external stylesheets and full CSS cascade while still honoring inline <code>display: none</code> — cutting Wikipedia/GitHub RAM by <strong>10–14&times;</strong>.</p>
+            <p><code>--profile ai</code> skips external stylesheets and full CSS cascade while respecting inline <code>display: none</code> — cutting Wikipedia/GitHub RAM by <strong>10–14&times;</strong>.</p>
           </div>
           <div class="card">
-            <span class="tag">DATA</span>
-            <h3>Zero-JS Structured Extraction</h3>
-            <p>Pulls <code>meta</code>, OpenGraph, <code>application/ld+json</code>, <code>__NEXT_DATA__</code>, <code>__NUXT_DATA__</code>, and <code>__INITIAL_STATE__</code> straight from HTML without booting JS.</p>
+            <div class="icon-box">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>
+            </div>
+            <h3>Zero-JS Structured Data</h3>
+            <p>Extracts <code>meta</code>, OpenGraph, <code>application/ld+json</code>, <code>__NEXT_DATA__</code>, and <code>__INITIAL_STATE__</code> directly from HTML without booting JS.</p>
           </div>
           <div class="card">
-            <span class="tag">RAG</span>
-            <h3>Chunks, Budgets &amp; Markdown Export</h3>
-            <p>Heading-aware <code>--chunk</code> splitting, UTF-8 safe <code>--max-tokens</code> budgets, DOM-only <code>--selector</code> fast path, and <code>--out-dir</code> clean <code>.md</code> exports.</p>
+            <div class="icon-box">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            </div>
+            <h3>RAG-Ready Extraction</h3>
+            <p>Heading-aware <code>--chunk</code> splits, UTF-8 safe <code>--max-tokens</code> budgets, DOM-only <code>--selector</code> fast path, and clean <code>.md</code> exports via <code>--out-dir</code>.</p>
           </div>
           <div class="card">
-            <span class="tag">CRAWL</span>
-            <h3>Streaming Parallel Crawling</h3>
-            <p>Multi-threaded BFS <code>crawl</code>, XML <code>sitemap</code> index support, <code>--include</code>/<code>--exclude</code> filters, <code>--retries</code> backoff, <code>--delay-ms</code>, and flat-RAM JSONL output.</p>
+            <div class="icon-box">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10 15 15 0 0 1-4-10 15 15 0 0 1 4-10z"/></svg>
+            </div>
+            <h3>Parallel Streaming Crawl</h3>
+            <p>Multi-threaded BFS <code>crawl</code>, XML <code>sitemap</code> index support, <code>--include</code>/<code>--exclude</code> filters, <code>--retries</code> backoff, and flat-RAM JSONL streaming.</p>
           </div>
           <div class="card">
-            <span class="tag">SANDBOX</span>
-            <h3>Adaptive QuickJS-ng</h3>
-            <p><code>--js-auto</code> runs zero-JS first and boots the sandboxed QuickJS-ng engine (16 MiB heap cap, 2 s timeout, no filesystem/process access) only on SPA shells.</p>
+            <div class="icon-box">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <h3>Sandboxed QuickJS-ng</h3>
+            <p><code>--js-auto</code> runs zero-JS first and boots QuickJS-ng (16 MiB heap cap, 2 s timeout, zero filesystem/process access) only on SPA shells.</p>
           </div>
           <div class="card">
-            <span class="tag">PRIVACY</span>
-            <h3>In-Memory &amp; Tracker-Free</h3>
-            <p>Strict TLS verification, zero disk cookies/history, third-party cookie blocking, tracking-parameter stripping, built-in blocklist, and zero telemetry.</p>
+            <div class="icon-box">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3>Privacy by Design</h3>
+            <p>Strict OpenSSL TLS verification, in-memory cookies/history only, third-party cookie blocking, tracking-parameter stripping, and zero telemetry.</p>
           </div>
         </div>
       </div>
@@ -196,11 +223,12 @@ orvix mcp --profile privacy</pre>
 
     <section id="architecture">
       <div class="container">
-        <div class="section-head">
-          <h2>Six pure-Rust crates. Zero crates.io bloat.</h2>
-          <p>Clean separation from socket to framebuffer — easy to audit, fast to compile, tiny to ship.</p>
+        <div class="section-head reveal">
+          <span class="section-eyebrow">Architecture</span>
+          <h2>Six crates. Zero crates.io dependencies.</h2>
+          <p>Auditable pure-Rust workspace linking only standard system TLS and compression libraries.</p>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap reveal">
           <table>
             <thead>
               <tr><th>Crate</th><th>Responsibility</th><th>Dependencies</th></tr>
@@ -209,7 +237,7 @@ orvix mcp --profile privacy</pre>
               <tr><td><code>orvix-cli</code></td><td>CLI parser, short commands, parallel crawler, TUI, X11 <code>--gui</code>, <code>orvix mcp</code></td><td><code>std</code> only</td></tr>
               <tr><td><code>orvix-agent</code></td><td>JSON parser/serializer, <code>BrowserSession</code>, JSON-RPC loop, HTTP control API, 18-tool MCP</td><td><code>std</code> only</td></tr>
               <tr><td><code>orvix-net</code></td><td>HTTP/1.1 keep-alive, strict OpenSSL TLS, gzip/deflate/brotli, cookies, tracker blocking</td><td><code>std</code> + OpenSSL/zlib/brotli</td></tr>
-              <tr><td><code>orvix-dom</code></td><td>Arena DOM, HTML5-ish parser, CSS cascade, selectors, sitemap, structured &amp; RAG extraction</td><td><code>std</code> only</td></tr>
+              <tr><td><code>orvix-dom</code></td><td>Arena DOM, HTML parser, CSS cascade, selectors, XML sitemap, structured &amp; RAG extraction</td><td><code>std</code> only</td></tr>
               <tr><td><code>orvix-layout</code></td><td>Block/inline/flex/grid/table layout, inline SVG, PNG encoder, optional FreeType visual mode</td><td><code>std</code> (+ FreeType in visual)</td></tr>
               <tr><td><code>orvix-js</code></td><td>Sandboxed QuickJS-ng v0.18.0 with DOM/Web API bridge, timers, and routed <code>fetch()</code></td><td><code>std</code> + vendored MIT C core</td></tr>
             </tbody>
@@ -220,28 +248,29 @@ orvix mcp --profile privacy</pre>
 
     <section id="downloads">
       <div class="container">
-        <div class="section-head">
-          <h2>Prebuilt for Linux, Windows &amp; Android</h2>
-          <p>Every push runs pre-build deep tests, compiles all 3 platforms in parallel, runs post-build runtime checks, and ships individual verified ZIPs.</p>
+        <div class="section-head reveal">
+          <span class="section-eyebrow">Prebuilt Releases</span>
+          <h2>Ready for Linux, Windows &amp; Android.</h2>
+          <p>Every push runs pre-build deep tests, builds all three platforms in parallel, and verifies the final binaries.</p>
         </div>
-        <div class="grid-3">
+        <div class="grid-3 reveal">
           <div class="card">
             <span class="tag">LINUX x86_64</span>
             <h3>Default &amp; Visual Builds</h3>
             <p>2.92 MiB stripped release binary (~1.4 MB ZIP). Passes 386/386 pre-build + 30/30 post-build deep tests on Ubuntu 24.04.</p>
-            <p style="margin-top:12px"><a href="./docs/#install-linux">Install instructions &rarr;</a></p>
+            <a class="card-link" href="./docs/#install-linux">Install guide &rarr;</a>
           </div>
           <div class="card">
             <span class="tag">WINDOWS x86_64</span>
             <h3>Portable Standalone ZIP</h3>
-            <p>2.92 MiB <code>orvix.exe</code> (~1.4 MB ZIP) with MinGW runtime DLLs bundled and tested without MSYS2 on <code>PATH</code>. 190/190 + 15/15 tests PASS.</p>
-            <p style="margin-top:12px"><a href="./docs/#install-windows">Install instructions &rarr;</a></p>
+            <p>2.92 MiB <code>orvix.exe</code> (~1.4 MB ZIP) with MinGW runtime DLLs bundled and tested without MSYS2 on <code>PATH</code>.</p>
+            <a class="card-link" href="./docs/#install-windows">Install guide &rarr;</a>
           </div>
           <div class="card">
             <span class="tag">ANDROID ARM64</span>
             <h3>Native Termux / ADB Binary</h3>
             <p><code>ELF64 AArch64 PIE</code> stripped binary with slim static OpenSSL 3.4, zlib, brotli, and QuickJS-ng for Android devices.</p>
-            <p style="margin-top:12px"><a href="./docs/#install-android">Install instructions &rarr;</a></p>
+            <a class="card-link" href="./docs/#install-android">Install guide &rarr;</a>
           </div>
         </div>
       </div>
@@ -249,11 +278,12 @@ orvix mcp --profile privacy</pre>
 
     <section id="faq">
       <div class="container">
-        <div class="section-head">
-          <h2>Frequently Asked Questions</h2>
-          <p>Quick answers about speed, JavaScript, privacy, AI integration, and platform support.</p>
+        <div class="section-head reveal">
+          <span class="section-eyebrow">FAQ</span>
+          <h2>Common questions</h2>
+          <p>Everything you need to know about speed, JavaScript, privacy, and AI agent integration.</p>
         </div>
-        <div class="faq-list">
+        <div class="faq-list reveal">
           <details class="faq" open>
             <summary>Is ORVIX faster than headless Chrome?</summary>
             <p>Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MB RSS vs 150–300+ MB), and bulk text/markdown/JSONL extraction (2,897 pages/sec locally). For complex interactive SPAs needing V8 JIT, WebGL, or full browser parity, Chrome is still the right tool.</p>
@@ -264,7 +294,7 @@ orvix mcp --profile privacy</pre>
           </details>
           <details class="faq">
             <summary>How can AI agents read ORVIX docs automatically?</summary>
-            <p>Point your agent to <a href="./llms.txt">/llms.txt</a> (concise index) or <a href="./llms-full.txt">/llms-full.txt</a> (complete Markdown reference). Both are plain UTF-8 files included in <a href="./sitemap.xml">/sitemap.xml</a>.</p>
+            <p>Point your agent to <a href="./llms.txt">/llms.txt</a> (concise index) or <a href="./llms-full.txt">/llms-full.txt</a> (complete Markdown reference). Both are plain UTF-8 files listed in <a href="./sitemap.xml">/sitemap.xml</a>.</p>
           </details>
           <details class="faq">
             <summary>Does ORVIX store cookies, history, or telemetry?</summary>
@@ -281,11 +311,27 @@ orvix mcp --profile privacy</pre>
         </div>
       </div>
     </section>
+
+    <section>
+      <div class="container">
+        <div class="cta-band reveal">
+          <h2>Start scraping at 2,897 pages/sec.</h2>
+          <p>Read the full documentation, grab the AI index, or explore the pure-Rust source code on GitHub.</p>
+          <div class="hero-actions" style="margin-bottom:0">
+            <a class="btn btn-primary" href="./docs/">Open Documentation</a>
+            <a class="btn btn-secondary" href="https://github.com/v54087912-collab/webengine">View on GitHub</a>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div><strong>ORVIX</strong> &mdash; MIT / Apache-2.0 License</div>
+      <div class="footer-brand">
+        <img src="./assets/icon-192.png" alt="ORVIX">
+        <span>ORVIX &middot; MIT / Apache-2.0</span>
+      </div>
       <div class="footer-links">
         <a href="./docs/">Docs</a>
         <a href="./llms.txt">llms.txt</a>
@@ -297,6 +343,6 @@ orvix mcp --profile privacy</pre>
     </div>
   </footer>
 
-  <script src="./assets/app.js"></script>
+  <script src="./assets/app.js?v=3"></script>
 </body>
 </html>
