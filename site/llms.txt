@@ -1,0 +1,36 @@
+# ORVIX
+
+> ORVIX is an ultra-fast, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies. ~2.92 MiB binary, ~5.6 MB RSS in AI mode, ~2,897 pages/sec local parallel crawl, sandboxed QuickJS-ng, and a built-in 18-tool MCP server.
+
+## Links
+- [Documentation](https://v54087912-collab.github.io/webengine/docs/)
+- [Full AI Reference (llms-full.txt)](https://v54087912-collab.github.io/webengine/llms-full.txt)
+- [GitHub Repository](https://github.com/v54087912-collab/webengine)
+- [Sitemap](https://v54087912-collab.github.io/webengine/sitemap.xml)
+
+## Quick Start Commands
+- Clean main-content Markdown (AI mode, zero CSS cascade):
+  `orvix get https://example.org`
+- Extract specific CSS selector with token budget:
+  `orvix get https://example.org --selector "main article" --max-tokens 1500`
+- Zero-JS structured JSON (meta, OG, JSON-LD, __NEXT_DATA__, markdown, RAG chunks):
+  `orvix data https://example.org --chunk 1200`
+- Adaptive JS (zero-JS first, boots QuickJS-ng only on SPA shells):
+  `orvix data https://example.org --js-auto`
+- Parallel same-domain BFS crawler streaming JSONL:
+  `orvix crawl https://docs.example.org --depth 2 --max-pages 100 -j 4 --include /docs/ --exclude /login --progress --out-dir ./docs`
+- XML sitemap / sitemap index crawler:
+  `orvix sitemap https://example.org/sitemap.xml -j 4 --max-pages 200 --progress`
+- Batch streaming JSONL crawl from stdin with dedup and error isolation:
+  `cat urls.txt | orvix --profile ai --dump jsonl --stdin --dedup -j 8 --progress`
+- Clean viewport screenshot:
+  `orvix shot https://example.org out.png --viewport 1280x720`
+- MCP server (18 tools for Claude Code, Cursor, Codex):
+  `orvix mcp`
+
+## Key Benchmarks (CI verified)
+- Binary size (Linux x86_64 visual / Windows x86_64): 2.92 MiB (~1.4 MB zipped)
+- RSS memory (Linux AI mode): 5.6 MB (default) / 6.5 MB (visual)
+- 100-page parallel JSONL crawl (-j 4, dedup + error isolation): 34.5 ms (2,897 pages/sec)
+- Pre-build tests: 386/386 Linux, 190/190 Windows; Post-build deep tests: 30/30 Linux, 15/15 Windows
+- Platforms: Linux x86_64 (default + visual), Windows x86_64 (portable DLL bundle), Android AArch64 (ELF64 PIE)

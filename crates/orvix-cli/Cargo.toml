@@ -1,0 +1,19 @@
+[package]
+name = "orvix-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Minimal, zero-Google, privacy-first browser CLI and AI-agent headless interface"
+
+[[bin]]
+name = "orvix"
+path = "src/main.rs"
+
+[dependencies]
+orvix-net = { path = "../orvix-net" }
+orvix-dom = { path = "../orvix-dom" }
+orvix-layout = { path = "../orvix-layout" }
+orvix-agent = { path = "../orvix-agent" }
+
+[features]
+visual = ["orvix-agent/visual", "orvix-layout/visual"]

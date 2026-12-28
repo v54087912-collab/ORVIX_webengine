@@ -50,7 +50,7 @@ def wait_for_jobs(wait_jobs: list[str], timeout_secs: int) -> None:
             headers={
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
-                "User-Agent": "bareweb-ci-telegram",
+                "User-Agent": "orvix-ci-telegram",
             },
         )
         try:
@@ -95,7 +95,7 @@ def make_zip(zip_path: Path, files: list[Path], extra_text: dict[str, str] | Non
 
 
 def encode_multipart(fields: dict[str, str], file_field: str, file_path: Path) -> tuple[bytes, str]:
-    boundary = f"----bareweb-{uuid.uuid4().hex}"
+    boundary = f"----orvix-{uuid.uuid4().hex}"
     chunks: list[bytes] = []
     for k, v in fields.items():
         chunks.append(
@@ -205,7 +205,7 @@ def main() -> int:
     wait_for_jobs(args.wait_jobs, args.wait_timeout)
 
     sha = os.environ.get("GITHUB_SHA", "local")[:7]
-    repo = os.environ.get("GITHUB_REPOSITORY", "bareweb")
+    repo = os.environ.get("GITHUB_REPOSITORY", "orvix")
     run_id = os.environ.get("GITHUB_RUN_ID", "")
     run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else "local"
     out_dir = Path(args.out_dir)
@@ -245,7 +245,7 @@ def main() -> int:
             + ("\n\n".join(tail_sections) if tail_sections else "(no logs found)")
             + "\n"
         )
-        zip_path = out_dir / f"bareweb-{args.platform}-error-{sha}.zip"
+        zip_path = out_dir / f"orvix-{args.platform}-error-{sha}.zip"
         make_zip(zip_path, log_files, extra_text={"error-summary.txt": summary})
         caption = (
             f"BUILD FAILED | {args.platform} | {sha}\n"
@@ -282,7 +282,7 @@ def main() -> int:
             f"--- Last 80 lines of {log_path.name} ---\n"
             f"{tail_lines(log_path, 80)}\n"
         )
-        zip_path = out_dir / f"bareweb-{args.platform}-no-output-{sha}.zip"
+        zip_path = out_dir / f"orvix-{args.platform}-no-output-{sha}.zip"
         make_zip(zip_path, [log_path], extra_text={"error-summary.txt": summary})
         send_telegram_document(
             token,

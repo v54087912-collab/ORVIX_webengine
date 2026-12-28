@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Post-build deep test suite & Markdown result report generator for bareweb CI.
+"""Post-build deep test suite & Markdown result report generator for orvix CI.
 
 Runs comprehensive functional, security, AI-scraping, streaming JSONL crawl,
 screenshot, and MCP stdio checks against the actual built release binary,
@@ -69,7 +69,7 @@ def parse_cargo_test_log(log_path: Path) -> tuple[list[dict], int, int]:
 
 def build_fixtures(root: Path) -> None:
     para = (
-        "<p>bareweb is a fast, minimal, privacy-first browser and AI scraping engine "
+        "<p>orvix is a fast, minimal, privacy-first browser and AI scraping engine "
         "built in Rust with zero crates.io dependencies.</p>\n"
     )
     article = (
@@ -101,7 +101,7 @@ document.getElementById('out').textContent = 'sum=' + sum;
     structured = """<!doctype html><html><head>
 <title>Structured Page</title>
 <meta name="description" content="AI scraper test desc">
-<meta property="og:title" content="OG Bareweb">
+<meta property="og:title" content="OG orvix">
 <link rel="canonical" href="/canonical-page">
 <script type="application/ld+json">{"@type":"Article","headline":"Hello AI"}</script>
 <script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"ok":true}}}</script>
@@ -170,7 +170,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
         }
     )
 
-    root = Path(tempfile.mkdtemp(prefix="bareweb-deeptest-"))
+    root = Path(tempfile.mkdtemp(prefix="orvix-deeptest-"))
     shot_path = root / "out.png"
     httpd = None
     try:
@@ -184,7 +184,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
 
         def chk_version():
             r = subprocess.run([bin_str, "--version"], capture_output=True, text=True, timeout=15)
-            assert r.returncode == 0 and "bareweb" in r.stdout.lower(), r.stderr or r.stdout
+            assert r.returncode == 0 and "orvix" in r.stdout.lower(), r.stderr or r.stdout
             return r.stdout.strip()
 
         def chk_help():
@@ -235,7 +235,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             meta = obj["meta"]
             assert meta["description"] == "AI scraper test desc"
             assert meta["canonical"] == f"{base}/canonical-page"
-            assert meta["og"]["og:title"] == "OG Bareweb"
+            assert meta["og"]["og:title"] == "OG orvix"
             assert meta["json_ld"][0]["headline"] == "Hello AI"
             assert meta["embedded_json"]["__NEXT_DATA__"]["props"]["pageProps"]["ok"] is True
             assert obj["spa_shell"] is False
@@ -266,7 +266,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
         def chk_crawl_jsonl():
             urls = [f"{base}/crawl/{i}.html" for i in range(100)]
             urls.append(urls[0])  # duplicate
-            urls.append("https://invalid.bareweb-deeptest.invalid")  # error isolation
+            urls.append("https://invalid.orvix-deeptest.invalid")  # error isolation
             t0 = time.perf_counter()
             r = subprocess.run(
                 [bin_str, "--profile", "ai", "--headless", "--dump", "jsonl", "--stdin", "--dedup", "-j", "4"],
@@ -494,13 +494,13 @@ def format_markdown(
     overall_ok: bool,
 ) -> str:
     sha = os.environ.get("GITHUB_SHA", "local")[:7]
-    repo = os.environ.get("GITHUB_REPOSITORY", "bareweb")
+    repo = os.environ.get("GITHUB_REPOSITORY", "orvix")
     run_id = os.environ.get("GITHUB_RUN_ID", "")
     run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else "local"
     verdict = "PASS" if overall_ok else "FAIL"
 
     lines = [
-        f"# bareweb Deep Test Report — `{platform}`",
+        f"# orvix Deep Test Report — `{platform}`",
         "",
         f"- **Verdict:** `{verdict}`",
         f"- **Commit:** `{sha}`",

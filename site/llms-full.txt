@@ -1,0 +1,119 @@
+# ORVIX — Full Documentation for LLMs & AI Agents
+
+ORVIX is a minimal, privacy-first, AI-native web browser and headless web-scraping engine written in Rust (edition 2021) with **zero crates.io dependencies**. All six workspace crates (`orvix-net`, `orvix-dom`, `orvix-layout`, `orvix-js`, `orvix-agent`, `orvix-cli`) use pure Rust `std`, system TLS/compression libraries (`OpenSSL`, `zlib`, `brotli`), and a vendored MIT-licensed QuickJS-ng `v0.18.0` C core.
+
+Website: https://v54087912-collab.github.io/webengine/
+Docs: https://v54087912-collab.github.io/webengine/docs/
+Repository: https://github.com/v54087912-collab/webengine
+License: MIT OR Apache-2.0
+
+## 1. Verified Performance (GitHub Actions CI)
+- Linux x86_64 (visual): 3,065,656 bytes (2.92 MiB), 1.4 MB zipped
+- Windows x86_64: 3,062,272 bytes (2.92 MiB), 1.4 MB zipped (portable bundle with MinGW runtime DLLs)
+- Android AArch64: ELF64 PIE stripped native binary (static OpenSSL 3.4 + zlib + brotli + QuickJS-ng)
+- AI Mode RSS (Linux): 5.6 MB (default) / 6.5 MB (visual)
+- 100-page streaming JSONL crawl (`-j 4`, dedup + error isolation): 34.5 ms (**2,897 pages/sec**)
+- Test suite: Linux 386/386 pre-build + 30/30 post-build PASS; Windows 190/190 pre-build + 15/15 post-build PASS
+
+## 2. Short Commands (AI-Ready Defaults)
+All of `get`, `data`, `crawl`, and `sitemap` automatically select `--profile ai`:
+- External stylesheets OFF (`--css` to re-enable)
+- Full CSS cascade SKIPPED (inline `display: none` still respected)
+- JavaScript OFF (`--js` to force ON, `--js-auto` for SPA-only fallback)
+- Tracker/ad blocking & tracking-param stripping ON
+- Main-content boilerplate removal ON (`--full` to keep nav/footer/aside)
+
+### Examples
+```bash
+orvix get https://example.org
+orvix get https://example.org --selector "main article" --max-tokens 1500
+orvix data https://en.wikipedia.org/wiki/Rust_(programming_language) --chunk 1200
+orvix data https://example.org --js-auto
+orvix crawl https://docs.example.org --depth 2 --max-pages 100 -j 4 --include /docs/ --exclude /login --retries 2 --delay-ms 50 --progress --out-dir ./docs
+orvix sitemap https://example.org/sitemap.xml -j 4 --max-pages 200 --progress
+cat urls.txt | orvix --profile ai --dump jsonl --stdin --dedup -j 8 --progress
+orvix shot https://example.org out.png --viewport 1280x720
+orvix mcp
+```
+
+## 3. Runtime Profiles
+- `compat` (default for interactive/mcp): JS ON, compatible UA, external CSS ON.
+- `privacy`: HTTPS-only, tracker blocking ON, DNT/GPC ON, JS OFF.
+- `ai` (alias `scrape`): zero-CSS fast mode, CSS cascade skipped, JS OFF, tracker blocking ON, `--only-main` ON, compatible UA.
+
+## 4. Complete CLI Flags Reference
+- `--profile privacy|compat|ai` — Select runtime profile
+- `--dump text|markdown|json|agent|links|data|jsonl` — Output format
+- `--stdin` — Read URLs line-by-line from stdin
+- `--dedup` — Skip duplicate URLs during batch/stdin crawls
+- `--keep-going` — Continue on failed URLs (always ON in `jsonl`)
+- `--only-main` / `--full` — Strip or keep boilerplate (`<nav>`, `<footer>`, `<aside>`, `aria-hidden="true"`, nav roles)
+- `--max-chars <N>` / `--max-tokens <N>` — UTF-8 safe truncation (~4 chars/token)
+- `--selector <css>` — Extract content only from nodes matching CSS selector (DOM-only fast path)
+- `--chunk <N>` — Split markdown into heading/paragraph RAG chunks
+- `--depth <N>` — Max BFS crawl depth (`0..=16`, default `1`)
+- `--max-pages <N>` — Max pages fetched by `crawl` / `sitemap` (default `50`)
+- `--allow-subdomains` — Allow `crawl` to follow subdomains of seed host
+- `--include <substr>` / `--exclude <substr>` — Repeatable URL substring filters
+- `--retries <N>` — Exponential backoff retries on failure (`0..=10`, default `0`)
+- `--delay-ms <ms>` — Polite per-worker delay between fetches
+- `--out-dir <dir>` — Export each page as clean `.md` with YAML frontmatter + `index.jsonl`
+- `--progress` — Print live crawl stats (`pages/s`, `ok/err`, `RSS`) to stderr
+- `-j, --jobs <N>` — Parallel workers (`1..=64`, default `1`)
+- `--js` / `--js-auto` / `--no-js` — Control QuickJS-ng execution
+- `--js-mem <mb>` (default `16`) / `--js-timeout <ms>` (default `2000`)
+- `--css` / `--no-css` — Toggle external stylesheet fetching
+- `--allow-http` / `--https-only` — Toggle plain HTTP
+- `--block` / `--no-block` / `--blocklist <file>` — Tracker blocking
+- `--viewport <WxH>` (default `1024x768`) / `--chrome` — Screenshot options
+- `--timeout <secs>` (default `15`) / `--max-bytes <n>` (default `8388608`)
+- `--stats` — Print security, JS, DOM, and RSS stats to stderr
+
+## 5. JSONL / `data` Output Schema
+Success record:
+```json
+{
+  "url": "https://example.org/",
+  "ok": true,
+  "status": 200,
+  "title": "Example Domain",
+  "spa_shell": false,
+  "js_used": false,
+  "markdown": "# Example Domain\n\n...",
+  "links_count": 1,
+  "meta": {
+    "description": "...",
+    "canonical": "...",
+    "og": { "og:title": "..." },
+    "json_ld": [ { "@type": "Article" } ],
+    "embedded_json": { "__NEXT_DATA__": { } }
+  },
+  "chunks": ["..."],
+  "elapsed_ms": 12,
+  "rss_kb": 6120
+}
+```
+Error record (isolated, never aborts batch):
+```json
+{ "url": "https://bad.invalid", "ok": false, "error": "network error: ...", "elapsed_ms": 1 }
+```
+
+## 6. MCP Server (18 Tools)
+Run `orvix mcp` (or `orvix mcp --profile privacy`).
+Claude Code: `claude mcp add orvix -- /absolute/path/to/orvix mcp`
+Cursor (`.cursor/mcp.json`):
+```json
+{
+  "mcpServers": {
+    "orvix": { "command": "/absolute/path/to/orvix", "args": ["mcp"] }
+  }
+}
+```
+Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`.
+
+## 7. Frequently Asked Questions (FAQ)
+- **Is ORVIX faster than headless Chrome?** Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MB RSS vs 150–300+ MB), and bulk markdown/JSONL scraping (2,897 p/s local). Chrome is better for heavy interactive SPAs requiring V8 JIT and WebGL.
+- **How does `--js-auto` work?** ORVIX parses HTML with zero JS first. Only if it detects an empty client-rendered SPA shell (`<div id="root">`, `<div id="__next">`, etc. with minimal text and `<script>` tags) does it boot sandboxed QuickJS-ng for that page.
+- **Does ORVIX write cookies or browsing history to disk?** No. Everything stays strictly in memory.
+- **Does Windows need MSYS2 installed?** No. The release ZIP bundles the required MinGW runtime DLLs and is tested with `/mingw64/bin` removed from `PATH`.
+- **Does ORVIX have an Android APK?** Not yet — it builds as a native `aarch64-linux-android` CLI binary for Termux/ADB, and CI automatically zips and delivers any `*.apk` if added later.

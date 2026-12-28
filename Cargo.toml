@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/bareweb-net",
-    "crates/bareweb-dom",
-    "crates/bareweb-layout",
-    "crates/bareweb-js",
-    "crates/bareweb-agent",
-    "crates/bareweb-cli",
+    "crates/orvix-net",
+    "crates/orvix-dom",
+    "crates/orvix-layout",
+    "crates/orvix-js",
+    "crates/orvix-agent",
+    "crates/orvix-cli",
 ]
 
 [workspace.package]

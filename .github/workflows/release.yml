@@ -54,25 +54,25 @@ jobs:
           {
             echo "=== Building Linux default ==="
             cargo build --release
-            cp target/release/bareweb dist/bareweb-linux-x86_64
+            cp target/release/orvix dist/orvix-linux-x86_64
 
             echo "=== Building Linux visual ==="
             cargo build --release --features visual
-            cp target/release/bareweb dist/bareweb-linux-x86_64-visual
+            cp target/release/orvix dist/orvix-linux-x86_64-visual
 
             ls -lh dist/
           } 2>&1 | tee build-linux.log
 
       - name: Post-build deep tests (Linux release binaries)
-        if: always() && hashFiles('dist/bareweb-linux-x86_64') != ''
+        if: always() && hashFiles('dist/orvix-linux-x86_64') != ''
         shell: bash
         run: |
           set -euo pipefail
           python3 .github/scripts/deep_test.py \
             --platform linux-x86_64 \
             --pre-log pre-test-linux.log \
-            --binary default=dist/bareweb-linux-x86_64 \
-            --binary visual=dist/bareweb-linux-x86_64-visual \
+            --binary default=dist/orvix-linux-x86_64 \
+            --binary visual=dist/orvix-linux-x86_64-visual \
             --out result-linux-x86_64.md \
             2>&1 | tee post-test-linux.log
 
@@ -89,8 +89,8 @@ jobs:
             --log build-linux.log \
             --extra-log pre-test-linux.log \
             --extra-log post-test-linux.log \
-            --file dist/bareweb-linux-x86_64 \
-            --file dist/bareweb-linux-x86_64-visual \
+            --file dist/orvix-linux-x86_64 \
+            --file dist/orvix-linux-x86_64-visual \
             --raw-file result-linux-x86_64.md
 
       - name: Send Linux error ZIP & result.md to Telegram
@@ -204,11 +204,11 @@ jobs:
           } 2>&1 | tee pre-test-android.log
 
           {
-            echo "=== Building bareweb for aarch64-linux-android ==="
+            echo "=== Building orvix for aarch64-linux-android ==="
             cargo build --release --target aarch64-linux-android
-            cp target/aarch64-linux-android/release/bareweb dist/bareweb-android-aarch64
+            cp target/aarch64-linux-android/release/orvix dist/orvix-android-aarch64
             ls -lh dist/
-            file dist/bareweb-android-aarch64 || true
+            file dist/orvix-android-aarch64 || true
           } 2>&1 | tee -a build-android.log
 
       - name: Post-build verification & result.md (Android arm64)
@@ -218,11 +218,11 @@ jobs:
           set -euo pipefail
           {
             echo "=== ELF check ==="
-            if [ -f dist/bareweb-android-aarch64 ]; then
-              file dist/bareweb-android-aarch64 || true
-              readelf -h dist/bareweb-android-aarch64 | head -n 15 || true
+            if [ -f dist/orvix-android-aarch64 ]; then
+              file dist/orvix-android-aarch64 || true
+              readelf -h dist/orvix-android-aarch64 | head -n 15 || true
             else
-              echo "dist/bareweb-android-aarch64 not produced"
+              echo "dist/orvix-android-aarch64 not produced"
             fi
           } 2>&1 | tee post-test-android.log
           python3 .github/scripts/deep_test.py \
@@ -230,8 +230,8 @@ jobs:
             --report-only \
             --pre-log pre-test-android.log \
             --pre-note "Cross-compiled all workspace test binaries for aarch64-linux-android (--no-run); runtime execution requires an Android arm64 device/emulator." \
-            --post-note "bareweb is a native Rust CLI binary (no Gradle/APK project yet); ELF artifact existence and size verified on x86_64 runner." \
-            --binary android=dist/bareweb-android-aarch64 \
+            --post-note "orvix is a native Rust CLI binary (no Gradle/APK project yet); ELF artifact existence and size verified on x86_64 runner." \
+            --binary android=dist/orvix-android-aarch64 \
             --out result-android-aarch64.md
 
       - name: Send Android build/APK ZIPs & result.md to Telegram (after Linux)
@@ -248,10 +248,10 @@ jobs:
             --log build-android.log \
             --extra-log pre-test-android.log \
             --extra-log post-test-android.log \
-            --file dist/bareweb-android-aarch64 \
+            --file dist/orvix-android-aarch64 \
             --apk-dir . \
             --raw-file result-android-aarch64.md \
-            --note "Note: bareweb is a native Rust CLI binary (no Gradle/APK project yet); any *.apk found is sent individually."
+            --note "Note: orvix is a native Rust CLI binary (no Gradle/APK project yet); any *.apk found is sent individually."
 
       - name: Send Android error ZIP & result.md to Telegram (after Linux)
         if: failure()
@@ -324,13 +324,13 @@ jobs:
             export HOST_CC=gcc
             export HOST_AR=ar
             export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=/mingw64/lib"
-            echo "=== Building bareweb for x86_64-pc-windows-gnu ==="
+            echo "=== Building orvix for x86_64-pc-windows-gnu ==="
             cargo build --release --target x86_64-pc-windows-gnu
-            cp target/x86_64-pc-windows-gnu/release/bareweb.exe dist/bareweb-windows-x86_64.exe
+            cp target/x86_64-pc-windows-gnu/release/orvix.exe dist/orvix-windows-x86_64.exe
             mkdir -p dist/dlls dist/portable
-            cp dist/bareweb-windows-x86_64.exe dist/portable/bareweb-windows-x86_64.exe
+            cp dist/orvix-windows-x86_64.exe dist/portable/orvix-windows-x86_64.exe
             echo "=== Bundling MinGW runtime DLLs ==="
-            ldd dist/bareweb-windows-x86_64.exe | awk '/\/mingw64\/bin\// {print $3}' | sort -u | while read -r dll; do
+            ldd dist/orvix-windows-x86_64.exe | awk '/\/mingw64\/bin\// {print $3}' | sort -u | while read -r dll; do
               if [ -f "$dll" ]; then
                 echo "  + $dll"
                 cp "$dll" dist/dlls/
@@ -341,14 +341,14 @@ jobs:
           } 2>&1 | tee build-windows.log
 
       - name: Post-build deep tests (Windows portable bundle without /mingw64/bin on PATH)
-        if: always() && hashFiles('dist/portable/bareweb-windows-x86_64.exe') != ''
+        if: always() && hashFiles('dist/portable/orvix-windows-x86_64.exe') != ''
         shell: pwsh
         run: |
           $env:Path = ($env:Path -split ';' | Where-Object { $_ -notmatch 'msys64\\mingw64\\bin' }) -join ';'
           python .github/scripts/deep_test.py `
             --platform windows-x86_64 `
             --pre-log pre-test-windows.log `
-            --binary windows=dist/portable/bareweb-windows-x86_64.exe `
+            --binary windows=dist/portable/orvix-windows-x86_64.exe `
             --out result-windows-x86_64.md `
             2>&1 | Tee-Object -FilePath post-test-windows.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -370,7 +370,7 @@ jobs:
             --extra-log pre-test-windows.log \
             --extra-log post-test-windows.log \
             --extra-dir dist/dlls \
-            --file dist/bareweb-windows-x86_64.exe \
+            --file dist/orvix-windows-x86_64.exe \
             --raw-file result-windows-x86_64.md \
             --note "Portable bundle: runtime DLLs included inside ZIP (tested without /mingw64/bin on PATH)."
 

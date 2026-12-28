@@ -1,6 +1,6 @@
-# Head-to-head benchmarks: bareweb vs Blood Browser v0.1.7
+# Head-to-head benchmarks: orvix vs Blood Browser v0.1.7
 
-This document records a reproducible local comparison between `bareweb` and
+This document records a reproducible local comparison between `orvix` and
 Blood Browser 0.1.7. Numbers below were measured on the same VM after the
 optimizations in this change. Every timed case uses 1 warmup run plus 5 timed
 runs; the reported value is the median.
@@ -12,12 +12,12 @@ runs; the reported value is the median.
 | OS | Ubuntu 24.04, Linux 6.12.120+, glibc 2.39 |
 | CPU | 4× Intel Xeon (KVM), x86_64, AVX2 |
 | Rust | `rustc 1.83.0`, `cargo 1.83.0` |
-| `bareweb` default | `cargo build --release` → `target/release/bareweb` |
-| `bareweb` visual | `cargo build --release --features visual` |
+| `orvix` default | `cargo build --release` → `target/release/orvix` |
+| `orvix` visual | `cargo build --release --features visual` |
 | Blood Browser | v0.1.7 `blood-browser-linux-x64` from the GitHub release |
 | HTTP server | Python `ThreadingHTTPServer` + `SimpleHTTPRequestHandler` with `protocol_version = "HTTP/1.1"` on `127.0.0.1:8767` |
 
-Release profile: `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`. Both `bareweb` builds keep **zero crates.io dependencies**.
+Release profile: `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`. Both `orvix` builds keep **zero crates.io dependencies**.
 
 ## Fixtures
 
@@ -40,17 +40,17 @@ blood-browser screenshot --viewport 1280x720 http://127.0.0.1:8767/screenshot.ht
 blood-browser html --no-js -j 1 http://127.0.0.1:8767/crawl/0.html ... http://127.0.0.1:8767/crawl/99.html
 blood-browser html --no-js -j 4 http://127.0.0.1:8767/crawl/0.html ... http://127.0.0.1:8767/crawl/99.html
 
-# bareweb default (privacy unless noted)
-bareweb --headless --dump markdown --allow-http http://127.0.0.1:8767/article.html
-bareweb --profile compat --headless --dump text --allow-http http://127.0.0.1:8767/jsdom.html
-bareweb --headless --screenshot bw.png --viewport 1280x720 --allow-http http://127.0.0.1:8767/screenshot.html
-bareweb --headless --dump markdown --allow-http -j 1 http://127.0.0.1:8767/crawl/0.html ... 
-bareweb --headless --dump markdown --allow-http -j 4 http://127.0.0.1:8767/crawl/0.html ...
+# orvix default (privacy unless noted)
+orvix --headless --dump markdown --allow-http http://127.0.0.1:8767/article.html
+orvix --profile compat --headless --dump text --allow-http http://127.0.0.1:8767/jsdom.html
+orvix --headless --screenshot bw.png --viewport 1280x720 --allow-http http://127.0.0.1:8767/screenshot.html
+orvix --headless --dump markdown --allow-http -j 1 http://127.0.0.1:8767/crawl/0.html ... 
+orvix --headless --dump markdown --allow-http -j 4 http://127.0.0.1:8767/crawl/0.html ...
 
-# bareweb --features visual uses the same commands with the visual binary
+# orvix --features visual uses the same commands with the visual binary
 ```
 
-`bareweb` privacy mode already allows loopback HTTP (`allow_local_http: true`); `--allow-http` is kept above only for explicit clarity and isn't required for `127.0.0.1`.
+`orvix` privacy mode already allows loopback HTTP (`allow_local_http: true`); `--allow-http` is kept above only for explicit clarity and isn't required for `127.0.0.1`.
 Compat mode enables sandboxed QuickJS, matching the JS DOM page.
 
 ## Results
@@ -59,8 +59,8 @@ Compat mode enables sandboxed QuickJS, matching the JS DOM page.
 
 | Binary | Size |
 |---|---:|
-| `bareweb` default | 2,480,680 bytes (2.48 MB) |
-| `bareweb` visual | 2,505,256 bytes (2.51 MB) |
+| `orvix` default | 2,480,680 bytes (2.48 MB) |
+| `orvix` visual | 2,505,256 bytes (2.51 MB) |
 | Blood Browser 0.1.7 | 27,459,184 bytes (27.46 MB) |
 
 ### Static 20 KB article → markdown
@@ -68,36 +68,36 @@ Compat mode enables sandboxed QuickJS, matching the JS DOM page.
 | Engine | Median time |
 |---|---:|
 | Blood Browser `--no-js` | 5.18 ms |
-| `bareweb` privacy | 2.92 ms |
-| `bareweb` visual privacy | 3.20 ms |
+| `orvix` privacy | 2.92 ms |
+| `orvix` visual privacy | 3.20 ms |
 
 ### JS DOM page (40 items + sum)
 
 | Engine | Median time |
 |---|---:|
 | Blood Browser `html` | 5.90 ms |
-| `bareweb` compat `--dump text` | 4.19 ms |
-| `bareweb` visual compat `--dump text` | 4.37 ms |
+| `orvix` compat `--dump text` | 4.19 ms |
+| `orvix` visual compat `--dump text` | 4.37 ms |
 
-`bareweb` output ends with `sum=820`. Blood Browser `html` includes the same generated list after scripts run.
+`orvix` output ends with `sum=820`. Blood Browser `html` includes the same generated list after scripts run.
 
 ### 1280×720 screenshot (flexbox + text + PNG)
 
 | Engine | Median time | PNG size |
 |---|---:|---:|
 | Blood Browser | 18.98 ms | 40,833 bytes |
-| `bareweb` default | 13.59 ms | 32,969 bytes |
-| `bareweb` visual | 15.14 ms | 52,917 bytes |
+| `orvix` default | 13.59 ms | 32,969 bytes |
+| `orvix` visual | 15.14 ms | 52,917 bytes |
 
-All three PNGs decode as 1280×720. `bareweb` now writes zlib-compressed PNGs instead of stored/uncompressed IDAT streams.
+All three PNGs decode as 1280×720. `orvix` now writes zlib-compressed PNGs instead of stored/uncompressed IDAT streams.
 
 ### 100-page local crawl
 
 | Engine | `-j 1` | `-j 4` |
 |---|---:|---:|
 | Blood Browser `html --no-js` | 0.080 s (1,250 pages/s) | 0.076 s (1,316 pages/s) |
-| `bareweb` privacy `--dump markdown` | 0.051 s (1,961 pages/s) | 0.044 s (2,273 pages/s) |
-| `bareweb` visual privacy `--dump markdown` | 0.063 s (1,587 pages/s) | 0.046 s (2,174 pages/s) |
+| `orvix` privacy `--dump markdown` | 0.051 s (1,961 pages/s) | 0.044 s (2,273 pages/s) |
+| `orvix` visual privacy `--dump markdown` | 0.063 s (1,587 pages/s) | 0.046 s (2,174 pages/s) |
 
 Sequential `--agent` crawl of the same 100 URLs (privacy): **0.056 s**.
 Compat `--agent` (JS runtime on): **0.127 s**.
@@ -143,7 +143,7 @@ After adding CSS Grid, tables, positioning, inline SVG, ES modules, Shadow DOM, 
 | `warm 100p md (compat)` (`--agent`) | — | **23.60 ms** (**4,237 p/s**) | — |
 | `warm 100p md (privacy)` (`--agent`) | — | **25.28 ms** (**3,955 p/s**) | — |
 
-### Binary size audit (`target/release/bareweb`)
+### Binary size audit (`target/release/orvix`)
 
 - Total stripped size: **2,961,224 bytes (2.96 MB)** (`text`: 2,900,015 B, `data`: 57,800 B, `bss`: 1,968 B).
   - `.rodata`: ~757 KB (QuickJS Unicode tables, `bootstrap.bc`, tracker list, bitmap font)

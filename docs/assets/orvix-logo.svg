@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ovx-grad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#0b101b" stroke="url(#ovx-grad)" stroke-width="2.5"/>
+  <circle cx="32" cy="32" r="16" stroke="url(#ovx-grad)" stroke-width="3.5" opacity="0.9"/>
+  <path d="M23 23L41 41M41 23L23 41" stroke="#f8fafc" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="48" cy="18" r="3" fill="#22d3ee"/>
+</svg>

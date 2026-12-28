@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ORVIX — 2.9 MB AI-Native Web Engine &amp; Privacy Browser</title>
+  <meta name="description" content="ORVIX is a minimal, zero-dependency Rust web browser and high-speed AI scraping engine. 2.92 MiB binary, 5.6 MB RSS, 2,897 pages/sec local crawl, sandboxed QuickJS-ng, and 18-tool MCP server.">
+  <meta property="og:title" content="ORVIX — 2.9 MB AI-Native Web Engine">
+  <meta property="og:description" content="Pure Rust web browser &amp; headless AI scraper. Zero crates.io dependencies. Linux, Windows, and Android.">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
+  <link rel="canonical" href="https://v54087912-collab.github.io/webengine/">
+  <link rel="stylesheet" href="./assets/style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ORVIX",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, Windows, Android",
+    "description": "Minimal, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies.",
+    "url": "https://v54087912-collab.github.io/webengine/",
+    "downloadUrl": "https://github.com/v54087912-collab/webengine",
+    "license": "https://opensource.org/licenses/MIT"
+  }
+  </script>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="./">
+        <img src="./assets/logo.svg" alt="ORVIX logo">
+        <span>ORVIX</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#commands">CLI</a>
+        <a href="#downloads">Downloads</a>
+        <a href="#faq">FAQ</a>
+        <a href="./docs/">Docs</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a class="nav-cta" href="https://github.com/v54087912-collab/webengine">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <span class="pill">v0.1 &bull; Pure Rust &bull; 0 crates.io dependencies</span>
+        <h1>The <span class="grad">2.9 MB</span> web engine built for AI agents &amp; humans.</h1>
+        <p class="lead">
+          No Chromium. No Blink. No V8. No telemetry. ORVIX scrapes clean Markdown, structured JSON-LD,
+          and RAG chunks in milliseconds — with a sandboxed JS runtime and an 18-tool MCP server built right in.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="./docs/">Read the Docs</a>
+          <a class="btn btn-secondary" href="#downloads">Download Prebuilt</a>
+          <a class="btn btn-secondary" href="./llms.txt">AI / llms.txt</a>
+        </div>
+
+        <div class="metrics">
+          <div class="metric"><strong>2.92 MiB</strong><span>Stripped release binary</span></div>
+          <div class="metric"><strong>5.6 MB</strong><span>RSS in AI mode (Linux)</span></div>
+          <div class="metric"><strong>2,897 p/s</strong><span>100-page JSONL crawl (-j 4)</span></div>
+          <div class="metric"><strong>18 Tools</strong><span>Built-in MCP server</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="commands">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built for one-line speed</h2>
+          <p>Short AI-ready subcommands with zero-CSS fast mode, boilerplate stripping, and streaming JSONL out of the box.</p>
+        </div>
+
+        <div class="terminal">
+          <div class="tab-bar">
+            <button class="tab-btn active" data-tab="get">get</button>
+            <button class="tab-btn" data-tab="data">data</button>
+            <button class="tab-btn" data-tab="crawl">crawl</button>
+            <button class="tab-btn" data-tab="sitemap">sitemap</button>
+            <button class="tab-btn" data-tab="shot">shot</button>
+            <button class="tab-btn" data-tab="mcp">mcp</button>
+          </div>
+          <div class="tab-panel active" data-panel="get">
+            <button class="copy-btn">Copy</button>
+            <pre># Clean main-content Markdown (nav/footer/aside stripped, zero CSS cascade)
+orvix get https://example.org
+
+# Extract only matching CSS selector with token budget
+orvix get https://example.org --selector "main article" --max-tokens 1500</pre>
+          </div>
+          <div class="tab-panel" data-panel="data">
+            <button class="copy-btn">Copy</button>
+            <pre># Zero-JS structured JSON: meta, OG, JSON-LD, __NEXT_DATA__, markdown &amp; RAG chunks
+orvix data https://en.wikipedia.org/wiki/Rust_(programming_language) --chunk 1200
+
+# Adaptive JS: zero-JS first, boots QuickJS-ng only on empty SPA shells
+orvix data https://example.org --js-auto</pre>
+          </div>
+          <div class="tab-panel" data-panel="crawl">
+            <button class="copy-btn">Copy</button>
+            <pre># Parallel same-domain BFS crawl streaming JSONL + exporting clean .md files
+orvix crawl https://docs.example.org --depth 2 --max-pages 100 -j 4 \
+  --include /docs/ --exclude /login --retries 2 --delay-ms 50 \
+  --progress --out-dir ./docs</pre>
+          </div>
+          <div class="tab-panel" data-panel="sitemap">
+            <button class="copy-btn">Copy</button>
+            <pre># Parse XML sitemap (+ sitemap index) and parallel-scrape every page as JSONL
+orvix sitemap https://example.org/sitemap.xml -j 4 --max-pages 200 --progress
+
+# Or pipe arbitrary URL lists from stdin with deduplication &amp; error isolation
+cat urls.txt | orvix --profile ai --dump jsonl --stdin --dedup -j 8 --progress</pre>
+          </div>
+          <div class="tab-panel" data-panel="shot">
+            <button class="copy-btn">Copy</button>
+            <pre># Clean viewport PNG screenshot (no URL/status chrome bar)
+orvix shot https://example.org out.png --viewport 1280x720
+
+# Add --chrome to include the top URL/TLS/blocked counter bar
+orvix shot https://example.org out.png --viewport 1280x720 --chrome</pre>
+          </div>
+          <div class="tab-panel" data-panel="mcp">
+            <button class="copy-btn">Copy</button>
+            <pre># Register with Claude Code (18 native browser/DOM/JS tools)
+claude mcp add orvix -- /absolute/path/to/orvix mcp
+
+# Privacy mode (JS off, HTTPS-only, tracker blocking on)
+orvix mcp --profile privacy</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Engineered from scratch in Rust</h2>
+          <p>Every layer is tuned for low memory, instant cold starts, and clean AI consumption.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card">
+            <span class="tag">SPEED</span>
+            <h3>Zero-CSS AI Mode</h3>
+            <p><code>--profile ai</code> skips external stylesheets and full CSS cascade while still honoring inline <code>display: none</code> — cutting Wikipedia/GitHub RAM by <strong>10–14&times;</strong>.</p>
+          </div>
+          <div class="card">
+            <span class="tag">DATA</span>
+            <h3>Zero-JS Structured Extraction</h3>
+            <p>Pulls <code>meta</code>, OpenGraph, <code>application/ld+json</code>, <code>__NEXT_DATA__</code>, <code>__NUXT_DATA__</code>, and <code>__INITIAL_STATE__</code> straight from HTML without booting JS.</p>
+          </div>
+          <div class="card">
+            <span class="tag">RAG</span>
+            <h3>Chunks, Budgets &amp; Markdown Export</h3>
+            <p>Heading-aware <code>--chunk</code> splitting, UTF-8 safe <code>--max-tokens</code> budgets, DOM-only <code>--selector</code> fast path, and <code>--out-dir</code> clean <code>.md</code> exports.</p>
+          </div>
+          <div class="card">
+            <span class="tag">CRAWL</span>
+            <h3>Streaming Parallel Crawling</h3>
+            <p>Multi-threaded BFS <code>crawl</code>, XML <code>sitemap</code> index support, <code>--include</code>/<code>--exclude</code> filters, <code>--retries</code> backoff, <code>--delay-ms</code>, and flat-RAM JSONL output.</p>
+          </div>
+          <div class="card">
+            <span class="tag">SANDBOX</span>
+            <h3>Adaptive QuickJS-ng</h3>
+            <p><code>--js-auto</code> runs zero-JS first and boots the sandboxed QuickJS-ng engine (16 MiB heap cap, 2 s timeout, no filesystem/process access) only on SPA shells.</p>
+          </div>
+          <div class="card">
+            <span class="tag">PRIVACY</span>
+            <h3>In-Memory &amp; Tracker-Free</h3>
+            <p>Strict TLS verification, zero disk cookies/history, third-party cookie blocking, tracking-parameter stripping, built-in blocklist, and zero telemetry.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="container">
+        <div class="section-head">
+          <h2>Six pure-Rust crates. Zero crates.io bloat.</h2>
+          <p>Clean separation from socket to framebuffer — easy to audit, fast to compile, tiny to ship.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Crate</th><th>Responsibility</th><th>Dependencies</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>orvix-cli</code></td><td>CLI parser, short commands, parallel crawler, TUI, X11 <code>--gui</code>, <code>orvix mcp</code></td><td><code>std</code> only</td></tr>
+              <tr><td><code>orvix-agent</code></td><td>JSON parser/serializer, <code>BrowserSession</code>, JSON-RPC loop, HTTP control API, 18-tool MCP</td><td><code>std</code> only</td></tr>
+              <tr><td><code>orvix-net</code></td><td>HTTP/1.1 keep-alive, strict OpenSSL TLS, gzip/deflate/brotli, cookies, tracker blocking</td><td><code>std</code> + OpenSSL/zlib/brotli</td></tr>
+              <tr><td><code>orvix-dom</code></td><td>Arena DOM, HTML5-ish parser, CSS cascade, selectors, sitemap, structured &amp; RAG extraction</td><td><code>std</code> only</td></tr>
+              <tr><td><code>orvix-layout</code></td><td>Block/inline/flex/grid/table layout, inline SVG, PNG encoder, optional FreeType visual mode</td><td><code>std</code> (+ FreeType in visual)</td></tr>
+              <tr><td><code>orvix-js</code></td><td>Sandboxed QuickJS-ng v0.18.0 with DOM/Web API bridge, timers, and routed <code>fetch()</code></td><td><code>std</code> + vendored MIT C core</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <div class="container">
+        <div class="section-head">
+          <h2>Prebuilt for Linux, Windows &amp; Android</h2>
+          <p>Every push runs pre-build deep tests, compiles all 3 platforms in parallel, runs post-build runtime checks, and ships individual verified ZIPs.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card">
+            <span class="tag">LINUX x86_64</span>
+            <h3>Default &amp; Visual Builds</h3>
+            <p>2.92 MiB stripped release binary (~1.4 MB ZIP). Passes 386/386 pre-build + 30/30 post-build deep tests on Ubuntu 24.04.</p>
+            <p style="margin-top:12px"><a href="./docs/#install-linux">Install instructions &rarr;</a></p>
+          </div>
+          <div class="card">
+            <span class="tag">WINDOWS x86_64</span>
+            <h3>Portable Standalone ZIP</h3>
+            <p>2.92 MiB <code>orvix.exe</code> (~1.4 MB ZIP) with MinGW runtime DLLs bundled and tested without MSYS2 on <code>PATH</code>. 190/190 + 15/15 tests PASS.</p>
+            <p style="margin-top:12px"><a href="./docs/#install-windows">Install instructions &rarr;</a></p>
+          </div>
+          <div class="card">
+            <span class="tag">ANDROID ARM64</span>
+            <h3>Native Termux / ADB Binary</h3>
+            <p><code>ELF64 AArch64 PIE</code> stripped binary with slim static OpenSSL 3.4, zlib, brotli, and QuickJS-ng for Android devices.</p>
+            <p style="margin-top:12px"><a href="./docs/#install-android">Install instructions &rarr;</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="container">
+        <div class="section-head">
+          <h2>Frequently Asked Questions</h2>
+          <p>Quick answers about speed, JavaScript, privacy, AI integration, and platform support.</p>
+        </div>
+        <div class="faq-list">
+          <details class="faq" open>
+            <summary>Is ORVIX faster than headless Chrome?</summary>
+            <p>Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MB RSS vs 150–300+ MB), and bulk text/markdown/JSONL extraction (2,897 pages/sec locally). For complex interactive SPAs needing V8 JIT, WebGL, or full browser parity, Chrome is still the right tool.</p>
+          </details>
+          <details class="faq">
+            <summary>How does ORVIX handle JavaScript-rendered SPAs?</summary>
+            <p>Pass <code>--js-auto</code>. ORVIX parses raw HTML with zero JS first; only if it detects a client-rendered SPA shell (like <code>&lt;div id="__next"&gt;</code> or <code>&lt;div id="root"&gt;</code> with minimal static text) does it boot sandboxed QuickJS-ng for that page. You can also force JS with <code>--js</code>.</p>
+          </details>
+          <details class="faq">
+            <summary>How can AI agents read ORVIX docs automatically?</summary>
+            <p>Point your agent to <a href="./llms.txt">/llms.txt</a> (concise index) or <a href="./llms-full.txt">/llms-full.txt</a> (complete Markdown reference). Both are plain UTF-8 files included in <a href="./sitemap.xml">/sitemap.xml</a>.</p>
+          </details>
+          <details class="faq">
+            <summary>Does ORVIX store cookies, history, or telemetry?</summary>
+            <p>No. Cookies, storage, and history live strictly in memory and vanish when the process exits. ORVIX sends zero telemetry and blocks third-party cookies by default in <code>privacy</code> and <code>ai</code> profiles.</p>
+          </details>
+          <details class="faq">
+            <summary>Do I need Rust or MSYS2 to run ORVIX?</summary>
+            <p>No. Download the prebuilt ZIP for Linux, Windows (runtime DLLs bundled inside), or Android Termux. Building from source only requires Rust stable plus OpenSSL, zlib, and brotli dev headers.</p>
+          </details>
+          <details class="faq">
+            <summary>Is there an Android APK?</summary>
+            <p>Currently ORVIX ships as a native <code>aarch64-linux-android</code> CLI binary for Termux/ADB. Our CI workflow also auto-detects and packages any <code>*.apk</code> files individually if a mobile wrapper is added later.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong>ORVIX</strong> &mdash; MIT / Apache-2.0 License</div>
+      <div class="footer-links">
+        <a href="./docs/">Docs</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="./llms-full.txt">llms-full.txt</a>
+        <a href="./sitemap.xml">sitemap.xml</a>
+        <a href="./robots.txt">robots.txt</a>
+        <a href="https://github.com/v54087912-collab/webengine">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./assets/app.js"></script>
+</body>
+</html>
