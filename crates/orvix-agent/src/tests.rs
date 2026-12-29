@@ -1284,3 +1284,91 @@ fn http_scrape_endpoint_returns_structured_json_and_chunks() {
     assert!(quit_resp.starts_with("HTTP/1.1 200"), "got {quit_resp}");
     server_thread.join().unwrap();
 }
+
+#[test]
+fn http_batch_endpoint_and_conditional_navigate_304() {
+    // 1. Conditional navigate skips re-parsing on HTTP 304 and captures ETag / Last-Modified.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr_srv = listener.local_addr().unwrap();
+    let srv_handle = thread::spawn(move || {
+        for i in 0..2 {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                let resp = if i == 0 {
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nETag: \"abc\"\r\nLast-Modified: Wed, 01 Jan 2025 00:00:00 GMT\r\nContent-Length: 44\r\nConnection: close\r\n\r\n<html><head><title>C</title></head>hi</html>"
+                } else {
+                    assert!(req.contains("if-none-match: \"abc\""), "missing etag: {req}");
+                    "HTTP/1.1 304 Not Modified\r\nETag: \"abc\"\r\nConnection: close\r\n\r\n"
+                };
+                let _ = s.write_all(resp.as_bytes());
+            }
+        }
+    });
+    let mut sess = BrowserSession::new(SessionConfig::for_profile(RuntimeProfile::Ai));
+    let url = format!("http://127.0.0.1:{}/doc", addr_srv.port());
+    sess.navigate(&url).unwrap();
+    assert_eq!(sess.last_etag.as_deref(), Some("\"abc\""));
+    assert_eq!(
+        sess.last_modified.as_deref(),
+        Some("Wed, 01 Jan 2025 00:00:00 GMT")
+    );
+    let updated = sess
+        .navigate_conditional(&url, sess.last_etag.clone().as_deref(), sess.last_modified.clone().as_deref())
+        .unwrap();
+    srv_handle.join().unwrap();
+    assert!(!updated, "HTTP 304 must return Ok(false)");
+
+    // 2. Warm POST /batch endpoint scrapes multiple URLs in parallel and preserves order.
+    let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let addr = format!("127.0.0.1:{}", port);
+    let addr_srv2 = addr.clone();
+    let server_thread = thread::spawn(move || {
+        let mut s = BrowserSession::new(SessionConfig::for_profile(RuntimeProfile::Ai));
+        run_http_server(&mut s, &addr_srv2, None).unwrap();
+    });
+    for _ in 0..50 {
+        if TcpStream::connect(&addr).is_ok() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    fn raw_req(addr: &str, req: &str) -> String {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.write_all(req.as_bytes()).unwrap();
+        s.flush().unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    }
+    let body = r#"{"urls":["data:text/html,<title>One</title><p>first</p>","data:text/html,<title>Two</title><p>second</p>"],"jobs":2}"#;
+    let resp = raw_req(
+        &addr,
+        &format!(
+            "POST /batch HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        ),
+    );
+    assert!(resp.starts_with("HTTP/1.1 200"), "got {resp}");
+    let json = parse_json(resp.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(json.get_bool("ok"), Some(true));
+    assert_eq!(json.get_u64("count"), Some(2));
+    let arr = json.get("results").unwrap().as_array().unwrap();
+    assert_eq!(arr[0].get_str("title"), Some("One"));
+    assert_eq!(arr[1].get_str("title"), Some("Two"));
+
+    let quit = r#"{"cmd":"quit"}"#;
+    let _ = raw_req(
+        &addr,
+        &format!(
+            "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            quit.len(),
+            quit
+        ),
+    );
+    server_thread.join().unwrap();
+}

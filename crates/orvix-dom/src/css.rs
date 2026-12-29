@@ -2052,17 +2052,19 @@ fn apply_styles_from_roots(
             **computed = style.clone();
         }
 
-        children.clear();
-        children.extend_from_slice(doc.children(node_id));
-        if let Some(sr) = doc.open_shadow_root(node_id) {
-            children.extend_from_slice(doc.children(sr));
-        }
-        let n = children.len();
-        if n > 0 {
-            for &child in children[1..].iter().rev() {
-                stack.push((child, style.clone()));
+        if style.display != Display::None {
+            children.clear();
+            children.extend_from_slice(doc.children(node_id));
+            if let Some(sr) = doc.open_shadow_root(node_id) {
+                children.extend_from_slice(doc.children(sr));
             }
-            stack.push((children[0], style));
+            let n = children.len();
+            if n > 0 {
+                for &child in children[1..].iter().rev() {
+                    stack.push((child, style.clone()));
+                }
+                stack.push((children[0], style));
+            }
         }
     }
 }
@@ -4334,5 +4336,45 @@ mod tests {
         );
         assert_eq!(plain.custom_properties.get("--accent").map(String::as_str), Some("#ff0000"));
         assert_eq!(ovr.custom_properties.get("--accent").map(String::as_str), Some("#00ff00"));
+    }
+
+    #[test]
+    fn display_none_subtrees_skip_descendant_cascade() {
+        let mut doc = parse_html(
+            r#"<html><head><style>
+                .hide { display: none; }
+                .hit { color: rgb(1, 2, 3); }
+            </style></head>
+            <body>
+              <div class="hide" id="hidden_box"><span class="hit" id="inside_hidden">x</span></div>
+              <div id="visible_box"><span class="hit" id="inside_visible">y</span></div>
+            </body></html>"#,
+        );
+        apply_styles(&mut doc, &[]);
+        assert_eq!(
+            doc.get(doc.query_selector("#hidden_box").unwrap())
+                .unwrap()
+                .computed()
+                .unwrap()
+                .display,
+            Display::None
+        );
+        assert_ne!(
+            doc.get(doc.query_selector("#inside_hidden").unwrap())
+                .unwrap()
+                .computed()
+                .unwrap()
+                .color,
+            Color::rgb(1, 2, 3),
+            "children inside display:none must skip cascade work"
+        );
+        assert_eq!(
+            doc.get(doc.query_selector("#inside_visible").unwrap())
+                .unwrap()
+                .computed()
+                .unwrap()
+                .color,
+            Color::rgb(1, 2, 3)
+        );
     }
 }

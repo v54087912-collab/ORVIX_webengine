@@ -2,13 +2,17 @@
 
 use std::io::{self, BufRead, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Mutex,
+};
 use std::time::{Duration, Instant};
 
 use orvix_dom::{chunk_markdown, truncate_to_chars};
 use orvix_js::JsError;
 
 use crate::json::{parse_json, stringify, JsonValue};
-use crate::session::{read_rss_kb, AgentError, BrowserSession};
+use crate::session::{read_rss_kb, AgentError, BrowserSession, SessionConfig};
 
 /// Maximum HTTP request body size accepted by the control server (1 MiB).
 pub const MAX_HTTP_BODY_BYTES: usize = 1024 * 1024;
@@ -700,6 +704,151 @@ fn handle_http_connection(
                 }
             }
             let resp = JsonValue::object(fields);
+            let _ = write_http_response(stream, 200, "OK", &stringify(&resp));
+            false
+        }
+        ("POST", "/batch") => {
+            let body_str = match std::str::from_utf8(&parsed.body) {
+                Ok(s) => s,
+                Err(_) => {
+                    let body = stringify(&make_err(None, "parse_error", "request body is not valid UTF-8"));
+                    let _ = write_http_response(stream, 400, "Bad Request", &body);
+                    return false;
+                }
+            };
+            let req = match parse_json(body_str) {
+                Ok(v) => v,
+                Err(e) => {
+                    let body = stringify(&make_err(None, "parse_error", e.to_string()));
+                    let _ = write_http_response(stream, 400, "Bad Request", &body);
+                    return false;
+                }
+            };
+            let Some(urls_arr) = req.get("urls").and_then(JsonValue::as_array) else {
+                let body = stringify(&make_err(None, "invalid_params", "missing required array field 'urls'"));
+                let _ = write_http_response(stream, 400, "Bad Request", &body);
+                return false;
+            };
+            let urls: Vec<String> = urls_arr
+                .iter()
+                .filter_map(JsonValue::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .take(256)
+                .collect();
+            let jobs = req.get_usize("jobs").unwrap_or(4).clamp(1, 16).min(urls.len().max(1));
+            let selector = req.get_str("selector").map(ToString::to_string);
+            let max_chars = req
+                .get_usize("max_chars")
+                .or_else(|| req.get_usize("max_tokens").map(|t| t.saturating_mul(4)));
+            let chunk_size = req.get_usize("chunk");
+
+            let t_all = Instant::now();
+            let mut results: Vec<JsonValue> = vec![JsonValue::Null; urls.len()];
+            if !urls.is_empty() {
+                let policy = session.client.policy.clone();
+                let base_dns = session.client.dns_cache();
+                let base_pool = session.client.conn_pool();
+                let shared_css = BrowserSession::new_shared_stylesheet_cache();
+                let base_cfg = SessionConfig {
+                    profile: policy.profile,
+                    allow_http: policy.allow_http,
+                    https_only: policy.https_only,
+                    allow_local_http: policy.allow_local_http,
+                    block_trackers: policy.block_trackers,
+                    max_response_bytes: policy.max_response_bytes,
+                    timeout_secs: policy.timeout_secs,
+                    viewport: session.viewport,
+                    fetch_stylesheets: session.fetch_stylesheets,
+                    skip_css_cascade: session.skip_css_cascade,
+                    main_only: session.main_only,
+                    skip_interactive: session.skip_interactive,
+                    extract_mode: session.extract_mode,
+                    keep_history: false,
+                    build_snapshot_on_nav: true,
+                    enable_js: false,
+                    ..SessionConfig::for_profile(policy.profile)
+                };
+                let next_idx = AtomicUsize::new(0);
+                let out_slots = Mutex::new(&mut results);
+                let urls_ref = &urls;
+                let selector_ref = selector.as_deref();
+                std::thread::scope(|scope| {
+                    for _ in 0..jobs {
+                        let cfg = base_cfg.clone();
+                        let dns = std::sync::Arc::clone(&base_dns);
+                        let pool = base_pool.clone();
+                        let css = std::sync::Arc::clone(&shared_css);
+                        let next_idx = &next_idx;
+                        let out_slots = &out_slots;
+                        scope.spawn(move || {
+                            let mut w = BrowserSession::new(cfg);
+                            w.set_shared_caches(dns, css);
+                            w.set_shared_conn_pool(pool);
+                            loop {
+                                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                                if idx >= urls_ref.len() {
+                                    break;
+                                }
+                                let u = &urls_ref[idx];
+                                let t0 = Instant::now();
+                                let item = match w.navigate(u) {
+                                    Err(e) => JsonValue::object(vec![
+                                        ("url", JsonValue::string(u)),
+                                        ("ok", JsonValue::Bool(false)),
+                                        ("error", JsonValue::string(e.to_string())),
+                                        ("elapsed_ms", JsonValue::Number(t0.elapsed().as_millis() as f64)),
+                                    ]),
+                                    Ok(_) => {
+                                        let raw_md = match selector_ref {
+                                            Some(sel) => w.extract_selector(sel).1,
+                                            None => w
+                                                .snapshot
+                                                .as_ref()
+                                                .map(|s| s.markdown.clone())
+                                                .unwrap_or_default(),
+                                        };
+                                        let markdown = match max_chars {
+                                            Some(n) => truncate_to_chars(&raw_md, n),
+                                            None => raw_md,
+                                        };
+                                        let mut fields = vec![
+                                            ("url", JsonValue::string(&w.current_url)),
+                                            ("ok", JsonValue::Bool(true)),
+                                            ("status", JsonValue::Number(w.current_status as f64)),
+                                            ("title", JsonValue::string(&w.document_title())),
+                                            ("spa_shell", JsonValue::Bool(w.is_spa_shell())),
+                                            ("markdown", JsonValue::string(&markdown)),
+                                            ("meta", w.structured_data_json()),
+                                            ("elapsed_ms", JsonValue::Number(t0.elapsed().as_millis() as f64)),
+                                        ];
+                                        if let Some(cs) = chunk_size {
+                                            if cs > 0 {
+                                                let chunks = chunk_markdown(&markdown, cs)
+                                                    .into_iter()
+                                                    .map(JsonValue::string)
+                                                    .collect();
+                                                fields.push(("chunks", JsonValue::Array(chunks)));
+                                            }
+                                        }
+                                        JsonValue::object(fields)
+                                    }
+                                };
+                                if let Ok(mut guard) = out_slots.lock() {
+                                    guard[idx] = item;
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+            let resp = JsonValue::object(vec![
+                ("ok", JsonValue::Bool(true)),
+                ("count", JsonValue::Number(results.len() as f64)),
+                ("elapsed_ms", JsonValue::Number(t_all.elapsed().as_millis() as f64)),
+                ("rss_kb", JsonValue::Number(read_rss_kb() as f64)),
+                ("results", JsonValue::Array(results)),
+            ]);
             let _ = write_http_response(stream, 200, "OK", &stringify(&resp));
             false
         }

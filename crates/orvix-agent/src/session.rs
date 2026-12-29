@@ -450,6 +450,8 @@ pub struct BrowserSession {
     pub viewport: (u32, u32),
     pub current_url: String,
     pub current_status: u16,
+    pub last_etag: Option<String>,
+    pub last_modified: Option<String>,
     pub is_tls: bool,
     pub was_upgraded_https: bool,
     pub fetch_stylesheets: bool,
@@ -503,6 +505,8 @@ impl BrowserSession {
             viewport,
             current_url: String::new(),
             current_status: 0,
+            last_etag: None,
+            last_modified: None,
             is_tls: false,
             was_upgraded_https: false,
             fetch_stylesheets,
@@ -669,6 +673,28 @@ impl BrowserSession {
         };
         let resp = self.client.get(&target)?;
         self.load_response(resp, true)
+    }
+
+    /// Perform a conditional GET with `ETag` / `Last-Modified` validators.
+    /// Returns `Ok(false)` on HTTP `304 Not Modified` (skipping HTML parse & DOM build),
+    /// or `Ok(true)` when fresh content was fetched and loaded.
+    pub fn navigate_conditional(
+        &mut self,
+        url: &str,
+        etag: Option<&str>,
+        last_modified: Option<&str>,
+    ) -> Result<bool, AgentError> {
+        let target = if self.current_url.is_empty() {
+            url.trim().to_string()
+        } else {
+            resolve_url(&self.current_url, url.trim())
+        };
+        let resp = self.client.get_conditional(&target, etag, last_modified)?;
+        if resp.status == 304 {
+            return Ok(false);
+        }
+        self.load_response(resp, true)?;
+        Ok(true)
     }
 
     /// Navigate without eagerly building a `PageSnapshot` (ideal for `--screenshot`).
@@ -1243,6 +1269,18 @@ impl BrowserSession {
         let status = resp.status;
         let is_tls = resp.is_tls;
         let was_upgraded_https = resp.was_upgraded_https;
+        self.last_etag = resp
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("etag"))
+            .map(|(_, v)| v.trim().to_string())
+            .filter(|s| !s.is_empty());
+        self.last_modified = resp
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("last-modified"))
+            .map(|(_, v)| v.trim().to_string())
+            .filter(|s| !s.is_empty());
 
         if self.keep_history {
             let entry = HistoryEntry {

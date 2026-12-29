@@ -99,3 +99,32 @@ export class Orvix {
     return this._run(["doctor"]);
   }
 }
+
+/**
+ * Warm HTTP client for `orvix --serve 127.0.0.1:PORT` (reuses DNS/TLS/keep-alive pool).
+ */
+export class OrvixHttp {
+  constructor({ baseUrl = "http://127.0.0.1:8765", token = null } = {}) {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.token = token;
+  }
+
+  async _post(path, payload) {
+    const headers = { "Content-Type": "application/json" };
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    return await res.json();
+  }
+
+  scrape(url, opts = {}) {
+    return this._post("/scrape", { url, ...opts });
+  }
+
+  batch(urls, { jobs = 4, ...opts } = {}) {
+    return this._post("/batch", { urls: Array.from(urls), jobs, ...opts });
+  }
+}

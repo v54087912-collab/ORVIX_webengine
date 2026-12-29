@@ -21,7 +21,8 @@ use std::time::{Duration, Instant};
 
 use args::{parse_args, usage_text, Mode, Options};
 use orvix_agent::{
-    read_rss_kb, run_http_server, run_mcp_stdio_loop, run_stdio_loop, BrowserSession, SessionConfig,
+    parse_json, read_rss_kb, run_http_server, run_mcp_stdio_loop, run_stdio_loop, stringify,
+    BrowserSession, JsonValue, SessionConfig,
 };
 use orvix_dom::{extract_sitemap_urls, strip_repeated_blocks, ExtractMode};
 use interactive::run_interactive;
@@ -371,24 +372,82 @@ fn cache_file_path(cache_dir: &str, opts: &Options, format: args::DumpFormat, ur
     Path::new(cache_dir).join(format!("{:016x}.cache", h))
 }
 
-fn read_cached_output(cache_dir: &str, opts: &Options, format: args::DumpFormat, url: &str) -> Option<String> {
-    let path = cache_file_path(cache_dir, opts, format, url);
-    let meta = fs::metadata(&path).ok()?;
-    if opts.cache_ttl_secs > 0 {
-        let modified = meta.modified().ok()?;
-        let age = modified.elapsed().ok()?;
-        if age.as_secs() > opts.cache_ttl_secs {
-            return None;
-        }
-    }
-    fs::read_to_string(path).ok()
+fn cache_meta_path(cache_path: &Path) -> std::path::PathBuf {
+    let mut os = cache_path.as_os_str().to_os_string();
+    os.push(".meta");
+    std::path::PathBuf::from(os)
 }
 
-fn write_cached_output(cache_dir: &str, opts: &Options, format: args::DumpFormat, url: &str, content: &str) {
+struct CacheEntry {
+    content: String,
+    fresh: bool,
+    etag: Option<String>,
+    last_modified: Option<String>,
+}
+
+fn read_cached_entry(
+    cache_dir: &str,
+    opts: &Options,
+    format: args::DumpFormat,
+    url: &str,
+) -> Option<CacheEntry> {
+    let path = cache_file_path(cache_dir, opts, format, url);
+    let meta = fs::metadata(&path).ok()?;
+    let fresh = if opts.cache_ttl_secs > 0 {
+        match meta.modified().ok().and_then(|m| m.elapsed().ok()) {
+            Some(age) => age.as_secs() <= opts.cache_ttl_secs,
+            None => false,
+        }
+    } else {
+        true
+    };
+    let content = fs::read_to_string(&path).ok()?;
+    let (etag, last_modified) = fs::read_to_string(cache_meta_path(&path))
+        .ok()
+        .and_then(|raw| parse_json(&raw).ok())
+        .map(|v| {
+            (
+                v.get_str("etag").map(ToString::to_string),
+                v.get_str("last_modified").map(ToString::to_string),
+            )
+        })
+        .unwrap_or((None, None));
+    Some(CacheEntry {
+        content,
+        fresh,
+        etag,
+        last_modified,
+    })
+}
+
+fn write_cached_output(
+    cache_dir: &str,
+    opts: &Options,
+    format: args::DumpFormat,
+    url: &str,
+    content: &str,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) {
     let dir = Path::new(cache_dir);
     if fs::create_dir_all(dir).is_ok() {
         let path = cache_file_path(cache_dir, opts, format, url);
-        let _ = fs::write(path, content);
+        let _ = fs::write(&path, content);
+        if etag.is_some() || last_modified.is_some() {
+            let meta = JsonValue::object(vec![
+                (
+                    "etag",
+                    etag.map(JsonValue::string).unwrap_or(JsonValue::Null),
+                ),
+                (
+                    "last_modified",
+                    last_modified
+                        .map(JsonValue::string)
+                        .unwrap_or(JsonValue::Null),
+                ),
+            ]);
+            let _ = fs::write(cache_meta_path(&path), stringify(&meta));
+        }
     }
 }
 
@@ -451,9 +510,15 @@ fn process_one_url_with_dedup(
     keep_going: bool,
     block_counts: Option<&SharedBlockCounts>,
 ) -> Result<String, String> {
+    let mut stale_entry: Option<CacheEntry> = None;
     if let Some(ref cache_dir) = opts.cache_dir {
-        if let Some(cached) = read_cached_output(cache_dir, opts, format, url) {
-            return Ok(cached);
+        if let Some(entry) = read_cached_entry(cache_dir, opts, format, url) {
+            if entry.fresh {
+                return Ok(entry.content);
+            }
+            if entry.etag.is_some() || entry.last_modified.is_some() {
+                stale_entry = Some(entry);
+            }
         }
     }
     if opts.delay_ms > 0 {
@@ -464,8 +529,26 @@ fn process_one_url_with_dedup(
     let t0 = Instant::now();
     let max_attempts = opts.retries + 1;
     let mut last_err = None;
+    let mut not_modified = false;
     for attempt in 1..=max_attempts {
-        let nav_res = if dom_only_fast {
+        let nav_res = if let Some(ref entry) = stale_entry {
+            if !dom_only_fast {
+                match session.navigate_conditional(
+                    url,
+                    entry.etag.as_deref(),
+                    entry.last_modified.as_deref(),
+                ) {
+                    Ok(false) => {
+                        not_modified = true;
+                        Ok(())
+                    }
+                    Ok(true) => Ok(()),
+                    Err(e) => Err(e),
+                }
+            } else {
+                session.navigate_no_snapshot(url)
+            }
+        } else if dom_only_fast {
             session.navigate_no_snapshot(url)
         } else {
             session.navigate(url).map(|_| ())
@@ -484,6 +567,24 @@ fn process_one_url_with_dedup(
                     std::thread::sleep(Duration::from_millis(backoff_ms));
                 }
             }
+        }
+    }
+
+    if not_modified {
+        if let Some(entry) = stale_entry {
+            if let Some(ref cache_dir) = opts.cache_dir {
+                // Refresh cache file mtime for the next TTL window (0-byte HTTP 304 hit).
+                write_cached_output(
+                    cache_dir,
+                    opts,
+                    format,
+                    url,
+                    &entry.content,
+                    entry.etag.as_deref(),
+                    entry.last_modified.as_deref(),
+                );
+            }
+            return Ok(entry.content);
         }
     }
 
@@ -534,7 +635,15 @@ fn process_one_url_with_dedup(
     };
     let out = format_dump_with_options(active_session, format, &dump_opts)?;
     if let Some(ref cache_dir) = opts.cache_dir {
-        write_cached_output(cache_dir, opts, format, url, &out);
+        write_cached_output(
+            cache_dir,
+            opts,
+            format,
+            url,
+            &out,
+            active_session.last_etag.as_deref(),
+            active_session.last_modified.as_deref(),
+        );
     }
     if let Some(ref out_dir) = opts.out_dir {
         let idx_line = if format == args::DumpFormat::Jsonl || format == args::DumpFormat::Data {

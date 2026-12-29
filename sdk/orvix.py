@@ -145,3 +145,35 @@ class Orvix:
     def doctor(self) -> str:
         """Run ORVIX self-diagnostics."""
         return self._run(["doctor"])
+
+
+class OrvixHttp:
+    """Warm HTTP client for `orvix --serve 127.0.0.1:PORT` (reuses DNS/TLS/keep-alive pool)."""
+
+    def __init__(self, base_url: str = "http://127.0.0.1:8765", token: str | None = None, timeout: int = 30) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.token = token
+        self.timeout = timeout
+
+    def _post(self, path: str, payload: dict) -> dict:
+        import urllib.request
+
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        req = urllib.request.Request(
+            f"{self.base_url}{path}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def scrape(self, url: str, **opts) -> dict:
+        """Warm single-URL scrape via POST /scrape."""
+        return self._post("/scrape", {"url": url, **opts})
+
+    def batch(self, urls: Iterable[str], *, jobs: int = 4, **opts) -> dict:
+        """Warm parallel batch scrape via POST /batch."""
+        return self._post("/batch", {"urls": list(urls), "jobs": jobs, **opts})
