@@ -1292,7 +1292,6 @@ impl<'a> Layouter<'a> {
         *cursor_y += 4;
         let label = self.collect_plain_text(node_id);
         let label = label.trim();
-        let label = if label.is_empty() { "Button" } else { label };
         self.draw_button_box(node_id, label, x, avail_w, cursor_y);
         self.note_bottom(*cursor_y);
     }
@@ -1327,11 +1326,22 @@ impl<'a> Layouter<'a> {
         let painted = computed.text_transform.apply(label);
         let text_w = metrics::text_width(&painted, spec);
         let specified = resolve_used_width(&computed, avail_w);
-        let w = specified
-            .unwrap_or(text_w + pad_x * 2)
-            .min(avail_w)
-            .max(40);
-        let h = metrics::line_height(spec) + pad_y * 2;
+        let (w, h) = if painted.is_empty() {
+            let bw = specified.unwrap_or(pad_x * 2).min(avail_w).max(2);
+            let bh = computed
+                .height
+                .map(|v| v.round() as i32)
+                .unwrap_or_else(|| metrics::line_height(spec).max(16))
+                .max(2);
+            (bw, bh)
+        } else {
+            let bw = specified
+                .unwrap_or(text_w + pad_x * 2)
+                .min(avail_w)
+                .max(40);
+            let bh = metrics::line_height(spec) + pad_y * 2;
+            (bw, bh)
+        };
         let bg = computed.background.unwrap_or(DEFAULT_BUTTON_BG);
 
         self.commands.push(RenderCommand::FillRect {
@@ -1350,17 +1360,24 @@ impl<'a> Layouter<'a> {
                 color: computed.border_color,
             });
         }
-        self.commands.push(RenderCommand::DrawText {
-            x: x + pad_x,
-            y: *cursor_y + pad_y,
-            text: painted,
-            color: style_color,
-            scale: 1,
-            bold: computed.bold,
-            underline: false,
-            font_size: spec.font_size,
-            family: spec.family,
-        });
+        if !painted.is_empty() {
+            let text_x = if text_w + pad_x * 2 > w {
+                x + ((w - text_w) / 2).max(0)
+            } else {
+                x + pad_x
+            };
+            self.commands.push(RenderCommand::DrawText {
+                x: text_x,
+                y: *cursor_y + pad_y,
+                text: painted,
+                color: style_color,
+                scale: 1,
+                bold: computed.bold,
+                underline: false,
+                font_size: spec.font_size,
+                family: spec.family,
+            });
+        }
         self.hits.push(HitRegion {
             x,
             y: *cursor_y,
@@ -2183,13 +2200,21 @@ impl<'a> Layouter<'a> {
                     .unwrap_or("text")
                     .to_ascii_lowercase();
                 if t != "hidden" {
-                    let w = definite_main.unwrap_or(avail);
+                    let w = if row {
+                        definite_main.unwrap_or(avail)
+                    } else {
+                        avail
+                    };
                     self.layout_input(nid, &t, x, w, &mut cursor_y);
                 }
             }
             "textarea" => self.layout_textarea(nid, x, avail, &mut cursor_y),
             "button" => {
-                let w = definite_main.unwrap_or(avail);
+                let w = if row {
+                    definite_main.unwrap_or(avail)
+                } else {
+                    avail
+                };
                 self.layout_button(nid, x, w, &mut cursor_y);
             }
             "select" => self.layout_select(nid, x, avail, &mut cursor_y),

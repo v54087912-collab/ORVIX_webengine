@@ -1,6 +1,7 @@
 //! Minimal terminal utilities (zero external dependencies).
 
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::process::Command;
 
 #[cfg(unix)]
@@ -9,6 +10,7 @@ extern "C" {
 }
 
 /// Returns true if stdin (fd 0) is attached to a terminal.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub fn stdin_is_tty() -> bool {
     #[cfg(unix)]
     unsafe {

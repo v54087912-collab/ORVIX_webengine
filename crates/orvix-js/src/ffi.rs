@@ -118,6 +118,7 @@ extern "C" {
     ) -> JsVal;
 
     pub fn bw_eval_flag_global() -> c_int;
+    #[allow(dead_code)]
     pub fn bw_eval_flag_module() -> c_int;
     #[allow(dead_code)]
     pub fn bw_eval_flag_module_compile() -> c_int;

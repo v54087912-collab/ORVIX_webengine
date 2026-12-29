@@ -366,6 +366,7 @@ impl HttpClient {
     }
 
     fn handle_file(&self, url: &Url) -> Result<Response> {
+        #[cfg_attr(not(windows), allow(unused_mut))]
         let mut decoded_path =
             String::from_utf8_lossy(&percent_decode_bytes(&url.path)).into_owned();
         // On Windows, strip leading `/` from `/C:/path` file URLs and strip `\\?\` when formatting.

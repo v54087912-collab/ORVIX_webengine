@@ -2727,6 +2727,12 @@ fn apply_winners(style: &mut ComputedStyle, w: &WinnerMap, parent_font_size: f32
             if n.is_finite() && n > 0.0 {
                 style.line_height = Some(n * elem_fs);
             }
+        } else if is_unitless_calc(t) {
+            if let Some(n) = parse_length(t, elem_fs, 16.0, elem_fs) {
+                if n.is_finite() && n > 0.0 {
+                    style.line_height = Some(n * elem_fs);
+                }
+            }
         } else if let Some(px) = parse_length(t, elem_fs, 16.0, elem_fs) {
             style.line_height = Some(px.max(0.0));
         }
@@ -3702,6 +3708,17 @@ fn parse_length_atom(val: &str, em_base: f32, rem_base: f32, pct_base: f32) -> O
     s.parse::<f32>().ok()
 }
 
+/// Returns `true` for `calc(...)` expressions with no CSS length units
+/// (e.g. Tailwind v4 `line-height: calc(1.5 / 1)`), so callers treat the result
+/// as a unitless multiplier instead of raw pixels.
+fn is_unitless_calc(val: &str) -> bool {
+    let s = val.trim().to_ascii_lowercase();
+    let Some(inner) = s.strip_prefix("calc(").and_then(|r| r.strip_suffix(')')) else {
+        return false;
+    };
+    !inner.bytes().any(|b| b.is_ascii_alphabetic() || b == b'%')
+}
+
 fn parse_length(val: &str, em_base: f32, rem_base: f32, pct_base: f32) -> Option<f32> {
     let s = val.trim().to_ascii_lowercase();
     if let Some(inner) = s.strip_prefix("calc(").and_then(|r| r.strip_suffix(')')) {
@@ -4537,5 +4554,27 @@ mod tests {
         let logo_style = doc.get(doc.query_selector("#logo").unwrap()).unwrap().computed().unwrap();
         assert_eq!(box_style.width, Some(80.0));
         assert_eq!(logo_style.width_pct, Some(100.0));
+    }
+
+    #[test]
+    fn unitless_calc_line_height_scales_by_font_size() {
+        let mut doc = crate::parse_html(
+            r#"<html><head><style>
+              .tw-xl { font-size: 20px; line-height: calc(1.75 / 1.25); }
+              .tw-base { font-size: 16px; line-height: calc(1.5 / 1); }
+              .px-calc { font-size: 16px; line-height: calc(20px + 4px); }
+            </style></head><body>
+              <h2 id="a" class="tw-xl">WELCOME</h2>
+              <p id="b" class="tw-base">Body</p>
+              <p id="c" class="px-calc">Fixed</p>
+            </body></html>"#,
+        );
+        apply_styles(&mut doc, &[]);
+        let a = doc.get(doc.query_selector("#a").unwrap()).unwrap().computed().unwrap().line_height.unwrap();
+        let b = doc.get(doc.query_selector("#b").unwrap()).unwrap().computed().unwrap().line_height.unwrap();
+        let c = doc.get(doc.query_selector("#c").unwrap()).unwrap().computed().unwrap().line_height.unwrap();
+        assert!((a - 28.0).abs() < 0.01, "expected 28px, got {a}");
+        assert!((b - 24.0).abs() < 0.01, "expected 24px, got {b}");
+        assert!((c - 24.0).abs() < 0.01, "expected 24px, got {c}");
     }
 }

@@ -1,6 +1,7 @@
 //! `orvix` — minimal, zero-Google, privacy-first browser CLI & AI-agent engine.
 
 mod args;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 mod gui;
 mod interactive;
 mod render;

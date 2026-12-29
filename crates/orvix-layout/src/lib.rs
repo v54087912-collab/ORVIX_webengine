@@ -1729,4 +1729,38 @@ line2</pre>
             assert!(b > a + 8, "date rows should not overlap: jan_y={a} nov_y={b}");
         }
     }
+
+    #[test]
+    fn flex_col_button_uses_container_width_and_empty_button_skips_placeholder_text() {
+        let html = r##"
+            <style>
+              .col { display: flex; flex-direction: column; width: 320px; }
+              #next { width: 100%; }
+              #dot { width: 6px; height: 6px; }
+            </style>
+            <div class="col">
+              <button id="next">NEXT</button>
+              <button id="dot" aria-label="Slide 1"></button>
+            </div>
+        "##;
+        let doc = parse_and_style(html);
+        let layout = layout_document(&doc, 400, 240);
+        let next = box_by_id(&doc, &layout, "next");
+        let dot = box_by_id(&doc, &layout, "dot");
+        assert!(
+            next.width >= 300,
+            "flex-col w-full button should use container width, got {}",
+            next.width
+        );
+        assert!(
+            dot.width <= 12 && dot.height <= 12,
+            "empty sized button should preserve dimensions, got {}x{}",
+            dot.width,
+            dot.height
+        );
+        assert!(
+            !text_commands(&layout).iter().any(|t| t.2 == "Button"),
+            "empty button must not render literal 'Button' placeholder text"
+        );
+    }
 }
