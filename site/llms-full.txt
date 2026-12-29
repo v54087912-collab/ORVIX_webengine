@@ -11,7 +11,7 @@ License: Proprietary (All Rights Reserved)
 - Linux x86_64: 3,208,984 bytes (3.06 MiB default) / 3,238,648 bytes (3.09 MiB visual)
 - Windows x86_64: 8,414,208 bytes (8.02 MiB standalone static PE32+ EXE — zero external DLLs!)
 - Android AArch64: 7,280,432 bytes (6.94 MiB ELF64 PIE stripped binary, static OpenSSL 3.4 + zlib + brotli + QuickJS-ng)
-- All-in-one release bundle: `orvix-all-platforms-v1.2.0-*.zip` (~9.1 MiB) with auto-merged `latest.json` and `SHA256SUMS.txt`
+- All-in-one release bundle: `orvix-all-platforms-v1.2.1-*.zip` (~9.1 MiB) with auto-merged `latest.json` and `SHA256SUMS.txt`
 - AI Mode RSS (Linux): 5.5 MiB (default) / 6.3 MiB (visual)
 - Heavy CSS RSS (`--css`, copy-on-write `Arc` custom properties + `display:none` subtree skipping): Wikipedia 29.3 MiB (down from 285.5 MiB, 9.7x lower), GitHub 36.3 MiB (down from 462.9 MiB, 12.8x lower)
 - Warm `POST /scrape`: 19.0 ms wall (17 ms inner) on `example.com`
