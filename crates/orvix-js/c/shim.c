@@ -373,6 +373,44 @@ void bw_set_module_loader(
     JS_SetModuleLoaderFunc(rt, normalize, loader, opaque);
 }
 
+static JSValue bw_import_meta_resolve(
+    JSContext *ctx,
+    JSValueConst this_val,
+    int argc,
+    JSValueConst *argv
+) {
+    if (argc < 1) {
+        return JS_ThrowTypeError(ctx, "import.meta.resolve requires a specifier");
+    }
+    JSValue url_val = JS_GetPropertyStr(ctx, this_val, "url");
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue url_ctor = JS_GetPropertyStr(ctx, global, "URL");
+    JSValue args[2] = { argv[0], url_val };
+    JSValue url_obj = JS_CallConstructor(ctx, url_ctor, 2, args);
+    JS_FreeValue(ctx, url_ctor);
+    JS_FreeValue(ctx, global);
+    JS_FreeValue(ctx, url_val);
+    if (JS_IsException(url_obj)) {
+        return url_obj;
+    }
+    JSValue href = JS_GetPropertyStr(ctx, url_obj, "href");
+    JS_FreeValue(ctx, url_obj);
+    return href;
+}
+
+static void bw_populate_import_meta(JSContext *ctx, JSModuleDef *m, const char *filename) {
+    if (!m || !filename || !*filename) {
+        return;
+    }
+    JSValue meta = JS_GetImportMeta(ctx, m);
+    if (JS_IsException(meta)) {
+        return;
+    }
+    JS_SetPropertyStr(ctx, meta, "url", JS_NewString(ctx, filename));
+    JS_SetPropertyStr(ctx, meta, "resolve", JS_NewCFunction(ctx, bw_import_meta_resolve, "resolve", 1));
+    JS_FreeValue(ctx, meta);
+}
+
 JSModuleDef *bw_compile_module(JSContext *ctx, const char *input, size_t input_len, const char *filename) {
     char *buf = (char *)malloc(input_len + 1);
     if (!buf) {
@@ -389,8 +427,39 @@ JSModuleDef *bw_compile_module(JSContext *ctx, const char *input, size_t input_l
         return NULL;
     }
     JSModuleDef *m = (JSModuleDef *)JS_VALUE_GET_PTR(obj);
+    bw_populate_import_meta(ctx, m, filename);
     JS_FreeValue(ctx, obj);
     return m;
+}
+
+bw_jsval bw_eval_module_with_meta(
+    JSContext *ctx,
+    const char *input,
+    size_t input_len,
+    const char *filename
+) {
+    char *buf = (char *)malloc(input_len + 1);
+    if (!buf) {
+        return bw_pack(JS_ThrowOutOfMemory(ctx));
+    }
+    if (input_len > 0) {
+        memcpy(buf, input, input_len);
+    }
+    buf[input_len] = '\0';
+    JSValue obj = JS_Eval(
+        ctx,
+        buf,
+        input_len,
+        filename,
+        JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY
+    );
+    free(buf);
+    if (JS_IsException(obj)) {
+        return bw_pack(obj);
+    }
+    JSModuleDef *m = (JSModuleDef *)JS_VALUE_GET_PTR(obj);
+    bw_populate_import_meta(ctx, m, filename);
+    return bw_pack(JS_EvalFunction(ctx, obj));
 }
 
 char *bw_js_strdup(JSContext *ctx, const char *str) {

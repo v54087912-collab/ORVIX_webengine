@@ -91,6 +91,12 @@ extern "C" {
         filename: *const c_char,
         eval_flags: c_int,
     ) -> JsVal;
+    pub fn bw_eval_module_with_meta(
+        ctx: *mut JsContextRaw,
+        input: *const c_char,
+        input_len: usize,
+        filename: *const c_char,
+    ) -> JsVal;
     pub fn bw_eval_compiled(ctx: *mut JsContextRaw, buf: *const u8, buf_len: usize) -> JsVal;
     pub fn bw_call(
         ctx: *mut JsContextRaw,

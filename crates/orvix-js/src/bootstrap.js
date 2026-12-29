@@ -3283,6 +3283,59 @@
     class HTMLStyleElement extends Element {}
     class HTMLLinkElement extends Element {}
     class SVGElement extends Element {}
+    class Audio extends IDBEventTarget {
+        constructor(src) {
+            super();
+            this.src = src === undefined || src === null ? "" : String(src);
+            this.volume = 1;
+            this.muted = false;
+            this.loop = false;
+            this.autoplay = false;
+            this.preload = "auto";
+            this.paused = true;
+            this.ended = false;
+            this.currentTime = 0;
+            this.duration = NaN;
+            this.readyState = 0;
+            this.crossOrigin = null;
+        }
+        play() { this.paused = false; return Promise.resolve(); }
+        pause() { this.paused = true; }
+        load() {}
+        canPlayType() { return ""; }
+        cloneNode() { return new Audio(this.src); }
+    }
+    class Image extends IDBEventTarget {
+        constructor(width, height) {
+            super();
+            this._src = "";
+            this.width = width === undefined ? 0 : Number(width) || 0;
+            this.height = height === undefined ? 0 : Number(height) || 0;
+            this.naturalWidth = this.width;
+            this.naturalHeight = this.height;
+            this.complete = true;
+            this.crossOrigin = null;
+            this.decoding = "auto";
+            this.onload = null;
+            this.onerror = null;
+        }
+        get src() { return this._src; }
+        set src(v) { this._src = v === undefined || v === null ? "" : String(v); }
+        decode() { return Promise.resolve(); }
+    }
+    windowObj.Audio = Audio;
+    windowObj.Image = Image;
+    documentObj.fonts = {
+        ready: Promise.resolve(),
+        status: "loaded",
+        load() { return Promise.resolve([]); },
+        add() {},
+        delete() {},
+        clear() {},
+        check() { return true; },
+        addEventListener() {},
+        removeEventListener() {},
+    };
     windowObj.HTMLScriptElement = Element;
     windowObj.HTMLElement = Element;
     windowObj.HTMLIFrameElement = HTMLIFrameElement;

@@ -7,14 +7,14 @@ use orvix_dom::{CompiledStylesheet, Document, NodeId, NodeKind};
 use orvix_net::{HttpClient, NetError, Url};
 
 use crate::ffi::{
-    bw_call, bw_compile_module, bw_eval, bw_eval_compiled, bw_eval_flag_global, bw_eval_flag_module,
-    bw_free_context, bw_free_runtime, bw_free_value, bw_get_context_opaque, bw_get_global_object,
-    bw_get_property_str, bw_is_exception, bw_is_job_pending, bw_is_promise, bw_js_strdup,
-    bw_execute_pending_job, bw_memory_used_bytes, bw_new_bool, bw_new_context, bw_new_int32,
-    bw_new_runtime, bw_promise_result, bw_promise_state, bw_set_interrupt_handler,
-    bw_set_max_stack_size, bw_set_memory_limit, bw_set_module_loader, bw_set_runtime_opaque,
-    bw_throw_reference_error, bw_to_bool, bw_undefined, js_str, js_to_string_lossy,
-    take_exception_string, JsContextRaw, JsModuleDefRaw, JsRuntimeRaw, JsVal,
+    bw_call, bw_compile_module, bw_eval, bw_eval_compiled, bw_eval_flag_global,
+    bw_eval_module_with_meta, bw_free_context, bw_free_runtime, bw_free_value,
+    bw_get_context_opaque, bw_get_global_object, bw_get_property_str, bw_is_exception,
+    bw_is_job_pending, bw_is_promise, bw_js_strdup, bw_execute_pending_job, bw_memory_used_bytes,
+    bw_new_bool, bw_new_context, bw_new_int32, bw_new_runtime, bw_promise_result, bw_promise_state,
+    bw_set_interrupt_handler, bw_set_max_stack_size, bw_set_memory_limit, bw_set_module_loader,
+    bw_set_runtime_opaque, bw_throw_reference_error, bw_to_bool, bw_undefined, js_str,
+    js_to_string_lossy, take_exception_string, JsContextRaw, JsModuleDefRaw, JsRuntimeRaw, JsVal,
 };
 use crate::host::{
     build_host_object, interrupt_handler, origin_of, resolve_against_base, HostGuard, HostState,
@@ -331,12 +331,11 @@ impl JsRuntime {
         self.reset_deadline();
         let _guard = self.make_host_guard(doc, client, base_url);
         let c_file = CString::new(filename).unwrap_or_else(|_| CString::new("<module>").unwrap());
-        let val = bw_eval(
+        let val = bw_eval_module_with_meta(
             self.ctx,
             code.as_ptr().cast(),
             code.len(),
             c_file.as_ptr(),
-            bw_eval_flag_module(),
         );
         if bw_is_exception(val) != 0 {
             return Err(self.classify_exception(self.ctx));
@@ -880,14 +879,27 @@ extern "C" fn module_normalize(
         } else {
             CStr::from_ptr(module_name).to_str().unwrap_or("")
         };
+        let effective_base = if base.contains("://") {
+            strip_url_fragment(base).to_string()
+        } else {
+            let ptr = bw_get_context_opaque(ctx) as *mut HostState;
+            if !ptr.is_null() {
+                strip_url_fragment(&(*ptr).base_url).to_string()
+            } else {
+                String::new()
+            }
+        };
         let resolved = if name.starts_with("./")
             || name.starts_with("../")
             || name.starts_with('/')
             || name.contains("://")
+            || name.starts_with('.')
         {
-            resolve_against_base(strip_url_fragment(base), name)
-        } else if name.starts_with('.') {
-            resolve_against_base(strip_url_fragment(base), name)
+            if !effective_base.is_empty() {
+                resolve_against_base(&effective_base, name)
+            } else {
+                name.to_string()
+            }
         } else {
             name.to_string()
         };
@@ -917,6 +929,15 @@ extern "C" fn module_loader(
             return std::ptr::null_mut();
         }
         let state = &mut *ptr;
+        let normalized_name = if !name.contains("://")
+            && (name.starts_with('/') || name.starts_with("./") || name.starts_with("../"))
+            && !state.base_url.is_empty()
+        {
+            resolve_against_base(strip_url_fragment(&state.base_url), name)
+        } else {
+            name.to_string()
+        };
+        let name = normalized_name.as_str();
         if (*state.stats).scripts_run >= state.max_scripts {
             let msg = safe_cstring(&format!(
                 "blocked module import '{}': script limit ({}) reached",

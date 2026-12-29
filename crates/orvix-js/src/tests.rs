@@ -1332,3 +1332,37 @@ fn broadcast_channel_and_ui_event_constructors() {
     assert!(out.contains(r#""ke":"Enter""#), "{out}");
     assert!(out.contains(r#""et":true"#), "{out}");
 }
+
+#[test]
+fn import_meta_url_audio_image_and_fonts() {
+    let mut rt = JsRuntime::new(JsConfig::default()).expect("init js runtime");
+    let mut client = make_client(true);
+    let mut doc = parse_html(
+        r#"<html><body><pre id="out"></pre><script type="module">
+          const metaUrl = import.meta.url;
+          const resolved = new URL("/assets/Login-123.js", metaUrl).href;
+          const metaResolved = new URL(import.meta.resolve("/assets/Login-123.js")).href;
+          const a = new Audio("ping.mp3");
+          await a.play();
+          const img = new Image(16, 24);
+          await document.fonts.ready;
+          document.getElementById("out").textContent = JSON.stringify({
+            hasScheme: metaUrl.startsWith("https://example.org/"),
+            resolved,
+            metaResolved,
+            audioPaused: a.paused,
+            imgW: img.width,
+            fontsOk: document.fonts.check("12px sans-serif"),
+          });
+        </script></body></html>"#,
+    );
+    let stats = rt.execute_page_scripts(&mut doc, &mut client, "https://example.org/app/");
+    assert_eq!(stats.scripts_failed, 0, "stats={stats:?}");
+    let out = doc.text_content(doc.get_element_by_id_within(doc.root, "out").unwrap());
+    assert!(out.contains(r#""hasScheme":true"#), "{out}");
+    assert!(out.contains(r#""resolved":"https://example.org/assets/Login-123.js""#), "{out}");
+    assert!(out.contains(r#""metaResolved":"https://example.org/assets/Login-123.js""#), "{out}");
+    assert!(out.contains(r#""audioPaused":false"#), "{out}");
+    assert!(out.contains(r#""imgW":16"#), "{out}");
+    assert!(out.contains(r#""fontsOk":true"#), "{out}");
+}
