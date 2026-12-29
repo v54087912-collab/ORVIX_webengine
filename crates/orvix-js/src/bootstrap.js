@@ -1488,6 +1488,10 @@
         if (a === null) return "null";
         if (a === undefined) return "undefined";
         if (typeof a === "object") {
+            if (a instanceof Error || (typeof a.message === "string" && typeof a.stack === "string")) {
+                const msg = a.name ? a.name + ": " + a.message : a.message;
+                return a.stack ? msg + "\n" + String(a.stack) : msg;
+            }
             try { return JSON.stringify(a); } catch (_) { return String(a); }
         }
         return String(a);

@@ -1365,4 +1365,11 @@ fn import_meta_url_audio_image_and_fonts() {
     assert!(out.contains(r#""audioPaused":false"#), "{out}");
     assert!(out.contains(r#""imgW":16"#), "{out}");
     assert!(out.contains(r#""fontsOk":true"#), "{out}");
+
+    // Verify console.error formats Error objects instead of JSON.stringify -> "{}".
+    let mut err_rt = JsRuntime::new(JsConfig::default()).expect("init js runtime");
+    let mut err_doc = parse_html(r#"<html><body><script>console.error("E:", new TypeError("real_console_err"));</script></body></html>"#);
+    let _ = err_rt.execute_page_scripts(&mut err_doc, &mut client, "https://example.org/");
+    let logs = err_rt.console_logs().join("\n");
+    assert!(logs.contains("TypeError: real_console_err"), "logs={logs:?}");
 }

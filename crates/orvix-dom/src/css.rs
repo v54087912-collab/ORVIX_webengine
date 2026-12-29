@@ -1383,6 +1383,10 @@ fn parse_stylesheet_block(
                 // Mobile-only max-width queries (e.g. Hacker News at <=750px) stay inactive.
                 if header.starts_with("@media") && media_query_applies(&header, viewport_width) {
                     parse_stylesheet_block(inner, next_order, rules, viewport_width);
+                } else if header.starts_with("@layer")
+                    && !header.starts_with("@layer properties")
+                {
+                    parse_stylesheet_block(inner, next_order, rules, viewport_width);
                 }
                 i = (block_end + 1).min(len);
             } else if let Some(sp) = semi_pos {
@@ -3547,7 +3551,124 @@ fn parse_font_size(val: &str, parent_font_size: f32) -> Option<f32> {
     }
 }
 
-fn parse_length(val: &str, em_base: f32, rem_base: f32, pct_base: f32) -> Option<f32> {
+fn eval_simple_calc(expr: &str, em_base: f32, rem_base: f32, pct_base: f32, depth: usize) -> Option<f32> {
+    if depth > 8 {
+        return None;
+    }
+    let bytes = expr.trim().as_bytes();
+    let mut pos = 0usize;
+
+    fn skip_ws(b: &[u8], p: &mut usize) {
+        while *p < b.len() && b[*p].is_ascii_whitespace() {
+            *p += 1;
+        }
+    }
+
+    fn parse_expr(b: &[u8], p: &mut usize, em: f32, rem: f32, pct: f32, d: usize) -> Option<f32> {
+        let mut lhs = parse_term(b, p, em, rem, pct, d)?;
+        loop {
+            skip_ws(b, p);
+            if *p >= b.len() {
+                break;
+            }
+            let op = b[*p];
+            if op != b'+' && op != b'-' {
+                break;
+            }
+            // CSS calc requires whitespace around '+' and '-' to avoid eating negative numbers.
+            if *p == 0 || !b[*p - 1].is_ascii_whitespace() {
+                break;
+            }
+            if *p + 1 >= b.len() || !b[*p + 1].is_ascii_whitespace() {
+                break;
+            }
+            *p += 1;
+            let rhs = parse_term(b, p, em, rem, pct, d)?;
+            lhs = if op == b'+' { lhs + rhs } else { lhs - rhs };
+        }
+        Some(lhs)
+    }
+
+    fn parse_term(b: &[u8], p: &mut usize, em: f32, rem: f32, pct: f32, d: usize) -> Option<f32> {
+        let mut lhs = parse_factor(b, p, em, rem, pct, d)?;
+        loop {
+            skip_ws(b, p);
+            if *p >= b.len() {
+                break;
+            }
+            let op = b[*p];
+            if op != b'*' && op != b'/' {
+                break;
+            }
+            *p += 1;
+            let rhs = parse_factor(b, p, em, rem, pct, d)?;
+            if op == b'*' {
+                lhs *= rhs;
+            } else {
+                if rhs.abs() < f32::EPSILON {
+                    return None;
+                }
+                lhs /= rhs;
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_factor(b: &[u8], p: &mut usize, em: f32, rem: f32, pct: f32, d: usize) -> Option<f32> {
+        if d > 8 {
+            return None;
+        }
+        skip_ws(b, p);
+        if *p >= b.len() {
+            return None;
+        }
+        if b[*p] == b'(' {
+            *p += 1;
+            let v = parse_expr(b, p, em, rem, pct, d + 1)?;
+            skip_ws(b, p);
+            if *p >= b.len() || b[*p] != b')' {
+                return None;
+            }
+            *p += 1;
+            return Some(v);
+        }
+        if b[*p..].starts_with(b"calc(") {
+            *p += 5;
+            let v = parse_expr(b, p, em, rem, pct, d + 1)?;
+            skip_ws(b, p);
+            if *p >= b.len() || b[*p] != b')' {
+                return None;
+            }
+            *p += 1;
+            return Some(v);
+        }
+        let start = *p;
+        if b[*p] == b'+' || b[*p] == b'-' {
+            *p += 1;
+        }
+        while *p < b.len()
+            && !b[*p].is_ascii_whitespace()
+            && !matches!(b[*p], b'+' | b'-' | b'*' | b'/' | b'(' | b')')
+        {
+            *p += 1;
+        }
+        let tok = std::str::from_utf8(&b[start..*p]).ok()?;
+        if tok.is_empty() {
+            return None;
+        }
+        parse_length_atom(tok, em, rem, pct)
+    }
+
+    let val = parse_expr(bytes, &mut pos, em_base, rem_base, pct_base, depth)?;
+    skip_ws(bytes, &mut pos);
+    if pos == bytes.len() && val.is_finite() {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+fn parse_length_atom(val: &str, em_base: f32, rem_base: f32, pct_base: f32) -> Option<f32> {
     let s = val.trim().to_ascii_lowercase();
     if s == "0" {
         return Some(0.0);
@@ -3568,6 +3689,14 @@ fn parse_length(val: &str, em_base: f32, rem_base: f32, pct_base: f32) -> Option
         return num.trim().parse::<f32>().ok().map(|n| n * pct_base / 100.0);
     }
     s.parse::<f32>().ok()
+}
+
+fn parse_length(val: &str, em_base: f32, rem_base: f32, pct_base: f32) -> Option<f32> {
+    let s = val.trim().to_ascii_lowercase();
+    if let Some(inner) = s.strip_prefix("calc(").and_then(|r| r.strip_suffix(')')) {
+        return eval_simple_calc(inner, em_base, rem_base, pct_base, 0);
+    }
+    parse_length_atom(&s, em_base, rem_base, pct_base)
 }
 
 /// Parses CSS colors: named colors, `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`.
@@ -4376,5 +4505,26 @@ mod tests {
                 .color,
             Color::rgb(1, 2, 3)
         );
+    }
+
+    #[test]
+    fn tailwind_v4_layer_and_calc_spacing_width() {
+        let mut doc = crate::parse_html(
+            r#"<html><head><style>
+              @layer properties { .w-20 { width: 999px; } }
+              @layer theme { :root { --spacing: 0.25rem; } }
+              @layer utilities {
+                .w-20 { width: calc(var(--spacing) * 20); }
+                .w-full { width: 100%; }
+              }
+            </style></head><body>
+              <div id="box" class="w-20"><img id="logo" class="w-full" src="/x.png"></div>
+            </body></html>"#,
+        );
+        apply_styles(&mut doc, &[]);
+        let box_style = doc.get(doc.query_selector("#box").unwrap()).unwrap().computed().unwrap();
+        let logo_style = doc.get(doc.query_selector("#logo").unwrap()).unwrap().computed().unwrap();
+        assert_eq!(box_style.width, Some(80.0));
+        assert_eq!(logo_style.width_pct, Some(100.0));
     }
 }
