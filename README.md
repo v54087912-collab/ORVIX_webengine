@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/v54087912-collab/webengine/actions/workflows/ci.yml"><img src="https://github.com/v54087912-collab/webengine/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue.svg" alt="License: MIT / Apache-2.0" />
+  <img src="https://img.shields.io/badge/license-Proprietary-blue.svg" alt="License: Proprietary" />
   <img src="https://img.shields.io/badge/Rust-2021-orange.svg?logo=rust" alt="Rust edition 2021" />
   <img src="https://img.shields.io/badge/crates.io%20deps-0-22d3ee.svg" alt="crates.io dependencies: 0" />
   <img src="https://img.shields.io/badge/binary-2.92%20MiB-22d3ee.svg" alt="Binary: 2.92 MiB" />
@@ -128,4 +128,4 @@ Static zero-dependency website lives in [`site/`](site/):
 
 ## License
 
-Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option (`MIT OR Apache-2.0`).
+Proprietary — All Rights Reserved. (`vendor/quickjs-ng` is MIT-licensed; see `vendor/quickjs-ng/LICENSE`.)

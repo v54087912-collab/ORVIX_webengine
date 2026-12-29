@@ -5,7 +5,7 @@ ORVIX is a minimal, privacy-first, AI-native web browser and headless web-scrapi
 Docs: `/docs/`
 Concise index: `/llms.txt`
 Distribution: Private prebuilt releases (Linux x86_64, Windows x86_64 portable, Android AArch64)
-License: MIT OR Apache-2.0
+License: Proprietary (All Rights Reserved)
 
 ## 1. Verified Performance
 - Linux x86_64: 3,208,600 bytes (3.06 MiB default) / 3,238,264 bytes (3.09 MiB visual)
