@@ -133,6 +133,7 @@ fn run() -> Result<(), String> {
             sitemap_url,
             format,
         } => crawl_sitemap(&cfg.options, &sitemap_url, format),
+        Mode::Doctor => run_doctor(),
         Mode::Screenshot { out_path, url } => {
             let mut session = build_session_with_history(&cfg.options, false)?;
             let nav_res = session.navigate_no_snapshot(&url);
@@ -271,6 +272,109 @@ fn save_page_to_out_dir(
     }
 }
 
+fn run_doctor() -> Result<(), String> {
+    println!("ORVIX Doctor v{}", VERSION);
+    println!("  OS / Arch:   {}/{}", env::consts::OS, env::consts::ARCH);
+    let rss = read_rss_kb();
+    if rss > 0 {
+        println!("  RSS memory:  {} KiB ({:.1} MiB) [PASS]", rss, rss as f64 / 1024.0);
+    } else {
+        println!("  RSS memory:  unavailable [WARN]");
+    }
+
+    // 1. Check DOM + AI extraction (skip_interactive + main_only)
+    let mut ai_cfg = SessionConfig::for_profile(args::RuntimeProfile::Ai);
+    ai_cfg.keep_history = false;
+    let mut ai = BrowserSession::new(ai_cfg);
+    ai.navigate("data:text/html,<main><h1>OK</h1><p>ORVIX doctor check</p></main>")
+        .map_err(|e| format!("DOM/AI check failed: {}", e))?;
+    let ai_ok = ai
+        .snapshot
+        .as_ref()
+        .map(|s| s.markdown.contains("ORVIX doctor check") && s.elements.is_empty())
+        .unwrap_or(false);
+    println!(
+        "  DOM + AI:    {}",
+        if ai_ok { "[PASS]" } else { "[FAIL]" }
+    );
+    if !ai_ok {
+        return Err("DOM/AI self-check failed".to_string());
+    }
+
+    // 2. Check sandboxed QuickJS-ng runtime
+    let mut js_cfg = SessionConfig::for_profile(args::RuntimeProfile::Compat);
+    js_cfg.keep_history = false;
+    let mut js = BrowserSession::new(js_cfg);
+    js.navigate("data:text/html,<p id='x'></p><script>document.getElementById('x').textContent='JS_OK';</script>")
+        .map_err(|e| format!("QuickJS check failed: {}", e))?;
+    let js_ok = js
+        .snapshot
+        .as_ref()
+        .map(|s| s.text.contains("JS_OK"))
+        .unwrap_or(false);
+    println!(
+        "  QuickJS-ng:  {}",
+        if js_ok { "[PASS]" } else { "[FAIL]" }
+    );
+    if !js_ok {
+        return Err("QuickJS-ng self-check failed".to_string());
+    }
+
+    println!("  Visual feat: {}", if cfg!(feature = "visual") { "ON" } else { "OFF" });
+    println!("  Result:      ALL CHECKS PASSED");
+    Ok(())
+}
+
+fn cache_file_path(cache_dir: &str, opts: &Options, format: args::DumpFormat, url: &str) -> std::path::PathBuf {
+    let key = format!(
+        "{}|{}|{:?}|{:?}|{:?}|{}",
+        format.as_str(),
+        opts.profile.as_str(),
+        opts.selector,
+        opts.max_chars,
+        opts.chunk_size,
+        url
+    );
+    let h = fnv1a_64(key.as_bytes());
+    Path::new(cache_dir).join(format!("{:016x}.cache", h))
+}
+
+fn read_cached_output(cache_dir: &str, opts: &Options, format: args::DumpFormat, url: &str) -> Option<String> {
+    let path = cache_file_path(cache_dir, opts, format, url);
+    let meta = fs::metadata(&path).ok()?;
+    if opts.cache_ttl_secs > 0 {
+        let modified = meta.modified().ok()?;
+        let age = modified.elapsed().ok()?;
+        if age.as_secs() > opts.cache_ttl_secs {
+            return None;
+        }
+    }
+    fs::read_to_string(path).ok()
+}
+
+fn write_cached_output(cache_dir: &str, opts: &Options, format: args::DumpFormat, url: &str, content: &str) {
+    let dir = Path::new(cache_dir);
+    if fs::create_dir_all(dir).is_ok() {
+        let path = cache_file_path(cache_dir, opts, format, url);
+        let _ = fs::write(path, content);
+    }
+}
+
+fn meets_min_words(session: &BrowserSession, opts: &Options, format: args::DumpFormat) -> bool {
+    if opts.min_words == 0 || format == args::DumpFormat::Links {
+        return true;
+    }
+    let text = match opts.selector.as_deref() {
+        Some(sel) => session.extract_selector(sel).0,
+        None => session
+            .snapshot
+            .as_ref()
+            .map(|s| s.text.clone())
+            .unwrap_or_default(),
+    };
+    text.split_whitespace().count() >= opts.min_words
+}
+
 fn process_one_url(
     session: &mut BrowserSession,
     js_fallback: &mut Option<BrowserSession>,
@@ -279,6 +383,11 @@ fn process_one_url(
     url: &str,
     keep_going: bool,
 ) -> Result<String, String> {
+    if let Some(ref cache_dir) = opts.cache_dir {
+        if let Some(cached) = read_cached_output(cache_dir, opts, format, url) {
+            return Ok(cached);
+        }
+    }
     if opts.delay_ms > 0 {
         std::thread::sleep(Duration::from_millis(opts.delay_ms));
     }
@@ -341,6 +450,9 @@ fn process_one_url(
     } else {
         session
     };
+    if !meets_min_words(active_session, opts, format) {
+        return Ok(String::new());
+    }
     let elapsed_ms = t0.elapsed().as_millis() as u64;
     let dump_opts = DumpOptions {
         max_chars: opts.max_chars,
@@ -350,6 +462,9 @@ fn process_one_url(
         js_fallback_used: active_js,
     };
     let out = format_dump_with_options(active_session, format, &dump_opts)?;
+    if let Some(ref cache_dir) = opts.cache_dir {
+        write_cached_output(cache_dir, opts, format, url, &out);
+    }
     if let Some(ref out_dir) = opts.out_dir {
         let idx_line = if format == args::DumpFormat::Jsonl || format == args::DumpFormat::Data {
             out.as_str()
@@ -476,6 +591,7 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
     ));
     let shared_dns = orvix_agent::SharedDnsCache::default();
     let shared_css = BrowserSession::new_shared_stylesheet_cache();
+    let shared_pool = orvix_agent::SharedConnPool::default();
     let stdout = Mutex::new(io::stdout());
 
     std::thread::scope(|scope| {
@@ -486,11 +602,13 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
             let state = Arc::clone(&state);
             let dns = Arc::clone(&shared_dns);
             let css = Arc::clone(&shared_css);
+            let pool = shared_pool.clone();
             let stdout = &stdout;
             handles.push(scope.spawn(move || {
                 let mut session = build_session_with_history(&opts, false)?;
                 let mut js_fallback: Option<BrowserSession> = None;
                 session.set_shared_caches(dns, css);
+                session.set_shared_conn_pool(pool);
                 loop {
                     let (url, depth) = {
                         let (lock, cvar) = &*state;
@@ -705,6 +823,7 @@ fn dump_batch(
     let err_count = AtomicUsize::new(0);
     let shared_dns = orvix_agent::SharedDnsCache::default();
     let shared_css = BrowserSession::new_shared_stylesheet_cache();
+    let shared_pool = orvix_agent::SharedConnPool::default();
     let stdout = Mutex::new(io::stdout());
 
     std::thread::scope(|scope| {
@@ -713,6 +832,7 @@ fn dump_batch(
             let opts = opts.clone();
             let dns = Arc::clone(&shared_dns);
             let css = Arc::clone(&shared_css);
+            let pool = shared_pool.clone();
             let next_idx = &next_idx;
             let done_count = &done_count;
             let ok_count = &ok_count;
@@ -722,6 +842,7 @@ fn dump_batch(
                 let mut session = build_session_with_history(&opts, false)?;
                 let mut js_fallback: Option<BrowserSession> = None;
                 session.set_shared_caches(dns, css);
+                session.set_shared_conn_pool(pool);
                 loop {
                     let idx = next_idx.fetch_add(1, Ordering::Relaxed);
                     if idx >= urls.len() {

@@ -305,6 +305,66 @@ fn short_subcommands_selector_chunk_js_auto_and_crawl() {
     let links_stdout = String::from_utf8_lossy(&links_out.stdout);
     assert!(links_stdout.contains("/page2.html"));
 
+    // 7. `orvix doctor` self-diagnostic check.
+    let doc_out = Command::new(bin)
+        .args(["doctor"])
+        .output()
+        .expect("run orvix doctor");
+    assert!(
+        doc_out.status.success(),
+        "doctor failed: {}",
+        String::from_utf8_lossy(&doc_out.stderr)
+    );
+    let doc_stdout = String::from_utf8_lossy(&doc_out.stdout);
+    assert!(doc_stdout.contains("ALL CHECKS PASSED"));
+
+    // 8. `--min-words` skips thin stub pages cleanly.
+    let thin_out = Command::new(bin)
+        .args(["get", &format!("{base}/page2.html"), "--min-words", "500"])
+        .output()
+        .expect("run get --min-words");
+    assert!(thin_out.status.success());
+    assert!(thin_out.stdout.is_empty(), "expected thin page to be filtered out");
+
+    // 9. `--cache-dir` caches output and serves even after server stops.
+    let cache_dir = std::env::temp_dir().join(format!(
+        "orvix_cache_test_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let cache_str = cache_dir.to_string_lossy().into_owned();
+    let warm = Command::new(bin)
+        .args([
+            "get",
+            &format!("{base}/page2.html"),
+            "--cache-dir",
+            &cache_str,
+            "--cache-ttl",
+            "300",
+        ])
+        .output()
+        .expect("warm cache");
+    assert!(warm.status.success());
+    assert!(String::from_utf8_lossy(&warm.stdout).contains("Second Page"));
+
     stop.store(true, Ordering::Relaxed);
     let _ = handle.join();
+
+    let hit = Command::new(bin)
+        .args([
+            "get",
+            &format!("{base}/page2.html"),
+            "--cache-dir",
+            &cache_str,
+            "--cache-ttl",
+            "300",
+        ])
+        .output()
+        .expect("cache hit after server stop");
+    assert!(hit.status.success(), "expected cache hit without live server");
+    assert!(String::from_utf8_lossy(&hit.stdout).contains("Second Page"));
+    let _ = std::fs::remove_dir_all(&cache_dir);
 }

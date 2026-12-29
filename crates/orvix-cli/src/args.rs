@@ -68,6 +68,7 @@ pub enum Mode {
     Mcp,
     Crawl { seed_url: String, format: DumpFormat },
     Sitemap { sitemap_url: String, format: DumpFormat },
+    Doctor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +91,9 @@ pub struct Options {
     pub retries: usize,
     pub delay_ms: u64,
     pub out_dir: Option<String>,
+    pub cache_dir: Option<String>,
+    pub cache_ttl_secs: u64,
+    pub min_words: usize,
     pub read_stdin: bool,
     pub dedup: bool,
     pub keep_going: bool,
@@ -137,6 +141,9 @@ impl Options {
             retries: 0,
             delay_ms: 0,
             out_dir: None,
+            cache_dir: None,
+            cache_ttl_secs: 3600,
+            min_words: 0,
             read_stdin: false,
             dedup: false,
             keep_going: false,
@@ -313,6 +320,36 @@ where
                     return Err("--out-dir path must not be empty".to_string());
                 }
                 opts.out_dir = Some(val.clone());
+                i += 1;
+            }
+            "--cache-dir" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--cache-dir requires a directory path".to_string())?;
+                if val.is_empty() {
+                    return Err("--cache-dir path must not be empty".to_string());
+                }
+                opts.cache_dir = Some(val.clone());
+                i += 1;
+            }
+            "--cache-ttl" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--cache-ttl requires seconds".to_string())?;
+                let secs: u64 = val
+                    .parse()
+                    .map_err(|_| format!("invalid --cache-ttl value '{}'", val))?;
+                opts.cache_ttl_secs = secs;
+                i += 1;
+            }
+            "--min-words" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--min-words requires a word count".to_string())?;
+                let n: usize = val
+                    .parse()
+                    .map_err(|_| format!("invalid --min-words value '{}'", val))?;
+                opts.min_words = n;
                 i += 1;
             }
             "--include" => {
@@ -619,6 +656,24 @@ where
                             }
                             opts.out_dir = Some(v.to_string());
                         }
+                        "--cache-dir" => {
+                            if v.is_empty() {
+                                return Err("--cache-dir path must not be empty".to_string());
+                            }
+                            opts.cache_dir = Some(v.to_string());
+                        }
+                        "--cache-ttl" => {
+                            let secs: u64 = v
+                                .parse()
+                                .map_err(|_| format!("invalid --cache-ttl value '{}'", v))?;
+                            opts.cache_ttl_secs = secs;
+                        }
+                        "--min-words" => {
+                            let n: usize = v
+                                .parse()
+                                .map_err(|_| format!("invalid --min-words value '{}'", v))?;
+                            opts.min_words = n;
+                        }
                         "--include" => {
                             if v.is_empty() {
                                 return Err("--include pattern must not be empty".to_string());
@@ -732,6 +787,10 @@ where
                 positional.remove(0);
                 (false, Some("shot"))
             }
+            Some("doctor") => {
+                positional.remove(0);
+                (false, Some("doctor"))
+            }
             _ => (false, None),
         }
     } else if subcmd == Some("mcp") {
@@ -828,6 +887,12 @@ where
                 let out_path = positional.remove(0);
                 Mode::Screenshot { out_path, url }
             }
+            "doctor" => {
+                if !positional.is_empty() {
+                    return Err("doctor does not accept positional arguments".to_string());
+                }
+                Mode::Doctor
+            }
             _ => unreachable!(),
         }
     } else if let Some(format) = dump_format {
@@ -899,6 +964,7 @@ USAGE:
   orvix crawl <url> [--depth N] [--max-pages N] [-j N] [OPTIONS]
   orvix sitemap <sitemap.xml-url> [--max-pages N] [-j N] [OPTIONS]
   orvix shot <url> <out.png|out.ppm> [OPTIONS]
+  orvix doctor
   orvix --headless --dump [text|markdown|json|agent|links|data|jsonl] <url> [url...] [OPTIONS]
   orvix --headless --dump markdown -j 4 <url> [url...] [OPTIONS]
   orvix --headless --screenshot <out.png|out.ppm> <url> [OPTIONS]
@@ -912,6 +978,7 @@ SHORT COMMANDS (AI-ready defaults):
   crawl <url>              Same-domain parallel BFS crawler streaming JSONL
   sitemap <url>            Parse XML sitemap (+ index) and stream-scrape URLs as JSONL
   shot <url> <out.png>     Clean viewport screenshot
+  doctor                   Run self-diagnostics (DOM, QuickJS-ng, RSS, TLS client)
 
 MODES:
   <url>                    Interactive terminal browser (single-key TTY or line prompt)
@@ -937,6 +1004,9 @@ MODES:
   --retries <N>            Retry failed fetches with exponential backoff (0..=10, default 0)
   --delay-ms <ms>          Polite per-worker delay between page fetches (default: 0)
   --out-dir <dir>          Save each scraped page as a clean .md file (+ index.jsonl)
+  --cache-dir <dir>        Cache scraped outputs on disk (skip unchanged/recent URLs)
+  --cache-ttl <secs>       Disk cache TTL in seconds (default: 3600)
+  --min-words <N>          Skip thin pages containing fewer than N words
   -j, --jobs <N>           Parallel page workers for multi-URL --dump (1..=64, default 1)
   --screenshot <path> <url> Render the page viewport to .png or .ppm (no chrome bar)
                            Default build: 8x16 bitmap font and [img: alt] placeholders
@@ -1546,5 +1616,41 @@ mod tests {
         assert!(parse_args(["get", "https://x", "--retries", "11"]).is_err());
         assert!(parse_args(["get", "https://x", "--delay-ms", "bad"]).is_err());
         assert!(parse_args(["get", "https://x", "--out-dir", ""]).is_err());
+    }
+
+    #[test]
+    fn parse_cache_dir_min_words_and_doctor() {
+        let cfg = parse_args([
+            "crawl",
+            "https://example.org",
+            "--cache-dir",
+            "/tmp/orvix-cache",
+            "--cache-ttl",
+            "120",
+            "--min-words",
+            "25",
+        ])
+        .unwrap();
+        assert_eq!(cfg.options.cache_dir.as_deref(), Some("/tmp/orvix-cache"));
+        assert_eq!(cfg.options.cache_ttl_secs, 120);
+        assert_eq!(cfg.options.min_words, 25);
+
+        let eq = parse_args([
+            "get",
+            "https://example.org",
+            "--cache-dir=/tmp/c2",
+            "--cache-ttl=0",
+            "--min-words=10",
+        ])
+        .unwrap();
+        assert_eq!(eq.options.cache_dir.as_deref(), Some("/tmp/c2"));
+        assert_eq!(eq.options.cache_ttl_secs, 0);
+        assert_eq!(eq.options.min_words, 10);
+
+        let doc = parse_args(["doctor"]).unwrap();
+        assert_eq!(doc.mode, Mode::Doctor);
+        assert!(parse_args(["doctor", "extra"]).is_err());
+        assert!(parse_args(["get", "https://x", "--cache-dir", ""]).is_err());
+        assert!(parse_args(["get", "https://x", "--min-words", "abc"]).is_err());
     }
 }

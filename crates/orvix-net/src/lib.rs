@@ -9,7 +9,7 @@ pub mod tls;
 pub mod url;
 
 pub use charset::{charset_from_content_type, decode_text};
-pub use client::{HttpClient, Response, SharedDnsCache};
+pub use client::{HttpClient, Response, SharedConnPool, SharedDnsCache};
 pub use cookies::{Cookie, CookieJar, SameSite};
 pub use decompress::{decode_content_encoding, ACCEPT_ENCODING};
 pub use error::{NetError, Result};

@@ -20,7 +20,7 @@ use orvix_layout::layout_document;
 use orvix_layout::{decode_image_bytes, layout_document_with_images, ImageStore};
 use orvix_net::{
     decode_text, encode_form, HttpClient, NetError, PrivacyPolicy, Response, RuntimeProfile,
-    SharedDnsCache,
+    SharedConnPool, SharedDnsCache,
 };
 
 use crate::json::{parse_json, JsonValue};
@@ -63,6 +63,7 @@ pub struct SessionConfig {
     pub fetch_stylesheets: bool,
     pub skip_css_cascade: bool,
     pub main_only: bool,
+    pub skip_interactive: bool,
     pub keep_history: bool,
     pub build_snapshot_on_nav: bool,
     pub enable_js: bool,
@@ -91,6 +92,7 @@ impl Default for SessionConfig {
             fetch_stylesheets: true,
             skip_css_cascade: false,
             main_only: false,
+            skip_interactive: false,
             keep_history: true,
             build_snapshot_on_nav: true,
             enable_js: false,
@@ -122,6 +124,7 @@ impl SessionConfig {
             fetch_stylesheets: profile.default_fetch_css(),
             skip_css_cascade: profile == RuntimeProfile::Ai,
             main_only: profile == RuntimeProfile::Ai,
+            skip_interactive: profile == RuntimeProfile::Ai,
             keep_history: true,
             build_snapshot_on_nav: true,
             enable_js: profile.default_enable_js(),
@@ -362,28 +365,73 @@ impl SessionStats {
     }
 }
 
-/// Read current process resident set size (RSS) in KiB from `/proc/self/statm` on Linux.
+/// Read current process resident set size (RSS) in KiB (Linux `/proc` + Windows Win32).
 pub fn read_rss_kb() -> u64 {
-    if let Ok(statm) = fs::read_to_string("/proc/self/statm") {
-        if let Some(pages_str) = statm.split_whitespace().nth(1) {
-            if let Ok(pages) = pages_str.parse::<u64>() {
-                // Standard Linux page size is 4 KiB; cross-check with /proc/self/status if available.
-                if let Ok(status) = fs::read_to_string("/proc/self/status") {
-                    for line in status.lines() {
-                        if let Some(rest) = line.strip_prefix("VmRSS:") {
-                            if let Some(kb_str) = rest.split_whitespace().next() {
-                                if let Ok(kb) = kb_str.parse::<u64>() {
-                                    return kb;
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct ProcessMemoryCounters {
+            cb: u32,
+            page_fault_count: u32,
+            peak_working_set_size: usize,
+            working_set_size: usize,
+            quota_peak_paged_pool_usage: usize,
+            quota_paged_pool_usage: usize,
+            quota_peak_non_paged_pool_usage: usize,
+            quota_non_paged_pool_usage: usize,
+            pagefile_usage: usize,
+            peak_pagefile_usage: usize,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn K32GetProcessMemoryInfo(
+                process: *mut std::ffi::c_void,
+                ppsmemcounters: *mut ProcessMemoryCounters,
+                cb: u32,
+            ) -> i32;
+        }
+        unsafe {
+            let mut counters = ProcessMemoryCounters {
+                cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+                page_fault_count: 0,
+                peak_working_set_size: 0,
+                working_set_size: 0,
+                quota_peak_paged_pool_usage: 0,
+                quota_paged_pool_usage: 0,
+                quota_peak_non_paged_pool_usage: 0,
+                quota_non_paged_pool_usage: 0,
+                pagefile_usage: 0,
+                peak_pagefile_usage: 0,
+            };
+            if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) != 0 {
+                return (counters.working_set_size / 1024) as u64;
+            }
+        }
+        return 0;
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(statm) = fs::read_to_string("/proc/self/statm") {
+            if let Some(pages_str) = statm.split_whitespace().nth(1) {
+                if let Ok(pages) = pages_str.parse::<u64>() {
+                    if let Ok(status) = fs::read_to_string("/proc/self/status") {
+                        for line in status.lines() {
+                            if let Some(rest) = line.strip_prefix("VmRSS:") {
+                                if let Some(kb_str) = rest.split_whitespace().next() {
+                                    if let Ok(kb) = kb_str.parse::<u64>() {
+                                        return kb;
+                                    }
                                 }
                             }
                         }
                     }
+                    return pages.saturating_mul(4);
                 }
-                return pages.saturating_mul(4);
             }
         }
+        0
     }
-    0
 }
 
 /// Headless browser session managing HTTP client, history, DOM, snapshot, and layout.
@@ -404,6 +452,7 @@ pub struct BrowserSession {
     pub skip_css_cascade: bool,
     pub styles_skipped: bool,
     pub main_only: bool,
+    pub skip_interactive: bool,
     pub keep_history: bool,
     pub build_snapshot_on_nav: bool,
     pub stylesheets_loaded: usize,
@@ -423,6 +472,7 @@ impl BrowserSession {
         let fetch_stylesheets = config.fetch_stylesheets;
         let skip_css_cascade = config.skip_css_cascade && !fetch_stylesheets && !config.enable_js;
         let main_only = config.main_only;
+        let skip_interactive = config.skip_interactive;
         let keep_history = config.keep_history;
         let build_snapshot_on_nav = config.build_snapshot_on_nav;
         let js_enabled = config.enable_js;
@@ -453,6 +503,7 @@ impl BrowserSession {
             skip_css_cascade,
             styles_skipped: false,
             main_only,
+            skip_interactive,
             keep_history,
             build_snapshot_on_nav,
             stylesheets_loaded: 0,
@@ -491,6 +542,7 @@ impl BrowserSession {
                 &base,
                 ExtractOptions {
                     main_only: self.main_only,
+                    skip_interactive: self.skip_interactive,
                 },
             ));
         }
@@ -528,6 +580,7 @@ impl BrowserSession {
             selector,
             ExtractOptions {
                 main_only: self.main_only,
+                skip_interactive: true,
             },
         )
     }
@@ -587,6 +640,11 @@ impl BrowserSession {
     ) {
         self.client.set_shared_dns_cache(dns_cache);
         self.stylesheet_cache = stylesheet_cache;
+    }
+
+    /// Attach a shared HTTP/1.1 keep-alive connection pool across parallel workers.
+    pub fn set_shared_conn_pool(&mut self, pool: SharedConnPool) {
+        self.client.set_shared_conn_pool(pool);
     }
 
     pub fn with_defaults() -> Self {
@@ -1310,6 +1368,7 @@ impl BrowserSession {
                 &effective_base,
                 ExtractOptions {
                     main_only: self.main_only,
+                    skip_interactive: self.skip_interactive,
                 },
             ))
         } else {
@@ -1579,6 +1638,7 @@ impl BrowserSession {
                 &base_url,
                 ExtractOptions {
                     main_only: self.main_only,
+                    skip_interactive: self.skip_interactive,
                 },
             ));
         }

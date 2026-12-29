@@ -61,11 +61,15 @@ struct PooledConn {
     reader: BufReader<Box<dyn ReadWrite>>,
 }
 
+/// Thread-safe HTTP/1.1 keep-alive connection pool shared across parallel crawl workers.
+#[derive(Clone, Default)]
+pub struct SharedConnPool(Arc<Mutex<Vec<PooledConn>>>);
+
 pub struct HttpClient {
     pub policy: PrivacyPolicy,
     pub cookies: CookieJar,
     pub stats: PrivacyStats,
-    pool: Vec<PooledConn>,
+    pool: SharedConnPool,
     dns_cache: SharedDnsCache,
     req_buf: String,
     /// Number of TCP/TLS handshakes performed by this client (for tests and diagnostics).
@@ -78,11 +82,26 @@ impl HttpClient {
             policy,
             cookies: CookieJar::new(),
             stats: PrivacyStats::default(),
-            pool: Vec::new(),
+            pool: SharedConnPool::default(),
             dns_cache: Arc::new(Mutex::new(HashMap::new())),
             req_buf: String::with_capacity(512),
             connections_opened: 0,
         }
+    }
+
+    /// Create an empty thread-safe keep-alive connection pool to share across workers.
+    pub fn new_shared_conn_pool() -> SharedConnPool {
+        SharedConnPool::default()
+    }
+
+    /// Replace this client's connection pool with a shared pool across workers.
+    pub fn set_shared_conn_pool(&mut self, pool: SharedConnPool) {
+        self.pool = pool;
+    }
+
+    /// Clone a handle to this client's shared connection pool.
+    pub fn conn_pool(&self) -> SharedConnPool {
+        self.pool.clone()
     }
 
     /// Create an empty thread-safe DNS cache to share across crawl workers.
@@ -499,18 +518,23 @@ impl HttpClient {
 
         let mut last_err: Option<NetError> = None;
         for attempt in 0..2 {
-            let (mut conn, reused) =
-                if let Some(pos) = self.pool.iter().rposition(|p| p.key == key) {
-                    (self.pool.remove(pos), true)
-                } else {
-                    match self.open_connection(url, is_tls, timeout, &key) {
-                        Ok(c) => (c, false),
-                        Err(e) => {
-                            self.req_buf = req;
-                            return Err(e);
-                        }
+            let popped = self
+                .pool
+                .0
+                .lock()
+                .ok()
+                .and_then(|mut p| p.iter().rposition(|c| c.key == key).map(|pos| p.remove(pos)));
+            let (mut conn, reused) = if let Some(c) = popped {
+                (c, true)
+            } else {
+                match self.open_connection(url, is_tls, timeout, &key) {
+                    Ok(c) => (c, false),
+                    Err(e) => {
+                        self.req_buf = req;
+                        return Err(e);
                     }
-                };
+                }
+            };
 
             let write_result = {
                 let stream = conn.reader.get_mut();
@@ -540,10 +564,12 @@ impl HttpClient {
             match read_result {
                 Ok(resp) => {
                     if response_keeps_alive(&resp) {
-                        if self.pool.len() >= MAX_POOLED_CONNS {
-                            self.pool.remove(0);
+                        if let Ok(mut p) = self.pool.0.lock() {
+                            if p.len() >= MAX_POOLED_CONNS {
+                                p.remove(0);
+                            }
+                            p.push(conn);
                         }
-                        self.pool.push(conn);
                     }
                     self.req_buf = req;
                     return Ok(resp);
@@ -655,8 +681,8 @@ fn response_keeps_alive(resp: &RawResponse) -> bool {
     resp.http11
 }
 
-pub(crate) trait ReadWrite: Read + Write {}
-impl<T: Read + Write> ReadWrite for T {}
+pub(crate) trait ReadWrite: Read + Write + Send {}
+impl<T: Read + Write + Send> ReadWrite for T {}
 
 /// Linux delayed-ACK can stall HTTP/1.1 keep-alive by ~40 ms per request.
 /// Re-arm TCP_QUICKACK after every read so the peer is acknowledged immediately.

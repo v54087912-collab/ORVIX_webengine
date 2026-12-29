@@ -16,7 +16,7 @@ pub use session::{
     read_rss_kb, AgentError, BrowserSession, CachedStylesheet, HistoryEntry, SessionConfig,
     SessionStats, SharedStylesheetCache,
 };
-pub use orvix_net::{RuntimeProfile, SharedDnsCache};
+pub use orvix_net::{RuntimeProfile, SharedConnPool, SharedDnsCache};
 
 #[cfg(test)]
 mod tests;

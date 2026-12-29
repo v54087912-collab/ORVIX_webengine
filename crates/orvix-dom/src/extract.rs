@@ -216,6 +216,8 @@ pub struct ExtractOptions {
     /// Strip boilerplate chrome (`<nav>`, `<footer>`, `<aside>`, `aria-hidden`, nav roles)
     /// and prefer `<main>` or the largest `<article>` when present.
     pub main_only: bool,
+    /// Skip allocating interactive `ElementRef` and `FormInfo` vectors (AI scraping fast path).
+    pub skip_interactive: bool,
 }
 
 /// Zero-JS structured metadata extracted directly from HTML tags.
@@ -269,11 +271,16 @@ pub fn build_snapshot_with_options(
         blockquote_depth: 0,
         in_pre: false,
         main_only: options.main_only,
+        skip_interactive: options.skip_interactive,
     };
 
     extract_node(&mut ctx, root_id);
 
-    let forms = extract_forms(doc, &effective_base);
+    let forms = if options.skip_interactive {
+        Vec::new()
+    } else {
+        extract_forms(doc, &effective_base)
+    };
 
     PageSnapshot {
         url: base_url.to_string(),
@@ -542,6 +549,7 @@ pub fn extract_selector_content(
         blockquote_depth: 0,
         in_pre: false,
         main_only: options.main_only,
+        skip_interactive: true,
     };
     for node_id in matches {
         ensure_blank_line(ctx.text);
@@ -798,6 +806,7 @@ struct ExtractCtx<'a> {
     blockquote_depth: usize,
     in_pre: bool,
     main_only: bool,
+    skip_interactive: bool,
 }
 
 fn is_hidden_node(doc: &Document, id: NodeId) -> bool {
@@ -1008,20 +1017,22 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
                         } else {
                             link_text.clone()
                         };
-                        ctx.elements.push(ElementRef {
-                            ref_id,
-                            node_id: id,
-                            role: "link".to_string(),
-                            tag: "a".to_string(),
-                            text: display_text.clone(),
-                            href: Some(resolved.clone()),
-                            name: ctx.doc.attr(id, "name").map(str::to_string),
-                            input_type: None,
-                            value: None,
-                            placeholder: None,
-                            form_id: current_form,
-                            checked: false,
-                        });
+                        if !ctx.skip_interactive {
+                            ctx.elements.push(ElementRef {
+                                ref_id,
+                                node_id: id,
+                                role: "link".to_string(),
+                                tag: "a".to_string(),
+                                text: display_text.clone(),
+                                href: Some(resolved.clone()),
+                                name: ctx.doc.attr(id, "name").map(str::to_string),
+                                input_type: None,
+                                value: None,
+                                placeholder: None,
+                                form_id: current_form,
+                                checked: false,
+                            });
+                        }
                         ctx.links.push((display_text.clone(), resolved.clone()));
 
                         let md_label = if display_text.is_empty() {
@@ -1052,25 +1063,27 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
                     } else {
                         btn_text
                     };
-                    let ref_id = ctx.elements.len() + 1;
-                    ctx.elements.push(ElementRef {
-                        ref_id,
-                        node_id: id,
-                        role: "button".to_string(),
-                        tag: "button".to_string(),
-                        text: label.clone(),
-                        href: None,
-                        name: ctx.doc.attr(id, "name").map(str::to_string),
-                        input_type: ctx
-                            .doc
-                            .attr(id, "type")
-                            .map(|t| t.to_ascii_lowercase())
-                            .or_else(|| Some("submit".to_string())),
-                        value: ctx.doc.attr(id, "value").map(str::to_string),
-                        placeholder: None,
-                        form_id: current_form,
-                        checked: false,
-                    });
+                    if !ctx.skip_interactive {
+                        let ref_id = ctx.elements.len() + 1;
+                        ctx.elements.push(ElementRef {
+                            ref_id,
+                            node_id: id,
+                            role: "button".to_string(),
+                            tag: "button".to_string(),
+                            text: label.clone(),
+                            href: None,
+                            name: ctx.doc.attr(id, "name").map(str::to_string),
+                            input_type: ctx
+                                .doc
+                                .attr(id, "type")
+                                .map(|t| t.to_ascii_lowercase())
+                                .or_else(|| Some("submit".to_string())),
+                            value: ctx.doc.attr(id, "value").map(str::to_string),
+                            placeholder: None,
+                            form_id: current_form,
+                            checked: false,
+                        });
+                    }
                     if !label.is_empty() {
                         append_inline_text(ctx.text, &label);
                         append_inline_text(ctx.md, &label);
@@ -1106,91 +1119,99 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
                             }
                         })
                         .unwrap_or_default();
-                    let ref_id = ctx.elements.len() + 1;
-                    ctx.elements.push(ElementRef {
-                        ref_id,
-                        node_id: id,
-                        role: role.to_string(),
-                        tag: "input".to_string(),
-                        text: label.clone(),
-                        href: None,
-                        name: ctx.doc.attr(id, "name").map(str::to_string),
-                        input_type: Some(input_type),
-                        value,
-                        placeholder,
-                        form_id: current_form,
-                        checked,
-                    });
+                    if !ctx.skip_interactive {
+                        let ref_id = ctx.elements.len() + 1;
+                        ctx.elements.push(ElementRef {
+                            ref_id,
+                            node_id: id,
+                            role: role.to_string(),
+                            tag: "input".to_string(),
+                            text: label.clone(),
+                            href: None,
+                            name: ctx.doc.attr(id, "name").map(str::to_string),
+                            input_type: Some(input_type),
+                            value,
+                            placeholder,
+                            form_id: current_form,
+                            checked,
+                        });
+                    }
                     if role == "button" && !label.is_empty() {
                         append_inline_text(ctx.text, &label);
                         append_inline_text(ctx.md, &label);
                     }
                 }
                 "textarea" => {
-                    let val = ctx.doc.text_content(id);
-                    let placeholder = ctx.doc.attr(id, "placeholder").map(str::to_string);
-                    let label = ctx
-                        .doc
-                        .attr(id, "aria-label")
-                        .map(str::to_string)
-                        .or_else(|| placeholder.clone())
-                        .unwrap_or_default();
-                    let ref_id = ctx.elements.len() + 1;
-                    ctx.elements.push(ElementRef {
-                        ref_id,
-                        node_id: id,
-                        role: "textbox".to_string(),
-                        tag: "textarea".to_string(),
-                        text: label,
-                        href: None,
-                        name: ctx.doc.attr(id, "name").map(str::to_string),
-                        input_type: Some("textarea".to_string()),
-                        value: Some(val),
-                        placeholder,
-                        form_id: current_form,
-                        checked: false,
-                    });
-                }
-                "select" => {
-                    let selected_val = selected_option_value(ctx.doc, id);
-                    let ref_id = ctx.elements.len() + 1;
-                    ctx.elements.push(ElementRef {
-                        ref_id,
-                        node_id: id,
-                        role: "select".to_string(),
-                        tag: "select".to_string(),
-                        text: ctx
+                    if !ctx.skip_interactive {
+                        let val = ctx.doc.text_content(id);
+                        let placeholder = ctx.doc.attr(id, "placeholder").map(str::to_string);
+                        let label = ctx
                             .doc
                             .attr(id, "aria-label")
-                            .unwrap_or("")
-                            .to_string(),
-                        href: None,
-                        name: ctx.doc.attr(id, "name").map(str::to_string),
-                        input_type: Some("select".to_string()),
-                        value: selected_val,
-                        placeholder: None,
-                        form_id: current_form,
-                        checked: false,
-                    });
-                }
-                "label" => {
-                    let label_text = collapse_whitespace(&ctx.doc.text_content(id));
-                    if !label_text.is_empty() {
+                            .map(str::to_string)
+                            .or_else(|| placeholder.clone())
+                            .unwrap_or_default();
                         let ref_id = ctx.elements.len() + 1;
                         ctx.elements.push(ElementRef {
                             ref_id,
                             node_id: id,
-                            role: "label".to_string(),
-                            tag: "label".to_string(),
-                            text: label_text,
+                            role: "textbox".to_string(),
+                            tag: "textarea".to_string(),
+                            text: label,
                             href: None,
-                            name: ctx.doc.attr(id, "for").map(str::to_string),
-                            input_type: None,
-                            value: None,
+                            name: ctx.doc.attr(id, "name").map(str::to_string),
+                            input_type: Some("textarea".to_string()),
+                            value: Some(val),
+                            placeholder,
+                            form_id: current_form,
+                            checked: false,
+                        });
+                    }
+                }
+                "select" => {
+                    if !ctx.skip_interactive {
+                        let selected_val = selected_option_value(ctx.doc, id);
+                        let ref_id = ctx.elements.len() + 1;
+                        ctx.elements.push(ElementRef {
+                            ref_id,
+                            node_id: id,
+                            role: "select".to_string(),
+                            tag: "select".to_string(),
+                            text: ctx
+                                .doc
+                                .attr(id, "aria-label")
+                                .unwrap_or("")
+                                .to_string(),
+                            href: None,
+                            name: ctx.doc.attr(id, "name").map(str::to_string),
+                            input_type: Some("select".to_string()),
+                            value: selected_val,
                             placeholder: None,
                             form_id: current_form,
                             checked: false,
                         });
+                    }
+                }
+                "label" => {
+                    if !ctx.skip_interactive {
+                        let label_text = collapse_whitespace(&ctx.doc.text_content(id));
+                        if !label_text.is_empty() {
+                            let ref_id = ctx.elements.len() + 1;
+                            ctx.elements.push(ElementRef {
+                                ref_id,
+                                node_id: id,
+                                role: "label".to_string(),
+                                tag: "label".to_string(),
+                                text: label_text,
+                                href: None,
+                                name: ctx.doc.attr(id, "for").map(str::to_string),
+                                input_type: None,
+                                value: None,
+                                placeholder: None,
+                                form_id: current_form,
+                                checked: false,
+                            });
+                        }
                     }
                     for &c in children {
                         extract_node(ctx, c);
@@ -1898,7 +1919,10 @@ mod tests {
         let snap = build_snapshot_with_options(
             &doc,
             "https://example.org/",
-            ExtractOptions { main_only: true },
+            ExtractOptions {
+                main_only: true,
+                skip_interactive: false,
+            },
         );
         assert!(snap.markdown.contains("Real Article"));
         assert!(snap.markdown.contains("primary article body"));
@@ -2009,5 +2033,28 @@ mod tests {
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].0, "Next");
         assert_eq!(links[0].1, "https://example.org/next.html");
+    }
+
+    #[test]
+    fn skip_interactive_skips_refs_and_forms_keeps_links() {
+        let doc = parse_html(
+            r#"<html><body>
+                <form action="/submit"><input name="q"><button>Go</button><select name="s"><option>A</option></select><textarea name="t">x</textarea><label>Lbl</label></form>
+                <a href="/page">Read More</a>
+            </body></html>"#,
+        );
+        let snap = build_snapshot_with_options(
+            &doc,
+            "https://example.org/",
+            ExtractOptions {
+                main_only: false,
+                skip_interactive: true,
+            },
+        );
+        assert!(snap.elements.is_empty(), "expected no ElementRefs when skip_interactive=true");
+        assert!(snap.forms.is_empty(), "expected no FormInfo when skip_interactive=true");
+        assert_eq!(snap.links.len(), 1);
+        assert_eq!(snap.links[0].1, "https://example.org/page");
+        assert!(snap.markdown.contains("[Read More](https://example.org/page)"));
     }
 }

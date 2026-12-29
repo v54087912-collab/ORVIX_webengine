@@ -455,9 +455,33 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             assert r_links.returncode == 0 and "/article.html" in r_links.stdout, r_links.stdout[:200]
             return f"--out-dir ({len(mds)} .md + index.jsonl) + links fast-path OK"
 
+        def chk_doctor_cache_and_min_words():
+            r_doc = subprocess.run([bin_str, "doctor"], capture_output=True, text=True, timeout=20)
+            assert r_doc.returncode == 0 and "ALL CHECKS PASSED" in r_doc.stdout, r_doc.stdout + r_doc.stderr
+
+            cache_dir = root / "cache"
+            r_warm = subprocess.run(
+                [bin_str, "get", f"{base}/article.html", "--cache-dir", str(cache_dir), "--cache-ttl", "300"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_warm.returncode == 0 and "Deep Test Heading" in r_warm.stdout, r_warm.stderr
+            assert len(list(cache_dir.glob("*.cache"))) == 1
+
+            r_thin = subprocess.run(
+                [bin_str, "get", f"{base}/spa.html", "--min-words", "100"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_thin.returncode == 0 and r_thin.stdout.strip() == ""
+            return "doctor PASS + --cache-dir hit + --min-words filter OK"
+
         for name, fn in [
             (f"{label}: version", chk_version),
             (f"{label}: help flags", chk_help),
+            (f"{label}: doctor self-check + --cache-dir + --min-words", chk_doctor_cache_and_min_words),
             (f"{label}: article markdown + --only-main", chk_article_md),
             (f"{label}: QuickJS-ng DOM (40 li + sum=820)", chk_js_dom),
             (f"{label}: zero-JS structured data (JSON-LD/OG/NEXT)", chk_structured_data),
