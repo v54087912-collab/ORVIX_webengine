@@ -53,6 +53,16 @@ struct SSL_SESSION {
 struct X509_VERIFY_PARAM {
     _private: [u8; 0],
 }
+#[cfg(windows)]
+#[repr(C)]
+struct X509 {
+    _private: [u8; 0],
+}
+#[cfg(windows)]
+#[repr(C)]
+struct X509_STORE {
+    _private: [u8; 0],
+}
 
 #[link(name = "ssl")]
 extern "C" {
@@ -60,6 +70,8 @@ extern "C" {
     fn SSL_CTX_new(meth: *const SSL_METHOD) -> *mut SSL_CTX;
     fn SSL_CTX_free(ctx: *mut SSL_CTX);
     fn SSL_CTX_set_default_verify_paths(ctx: *mut SSL_CTX) -> c_int;
+    #[cfg(windows)]
+    fn SSL_CTX_get_cert_store(ctx: *const SSL_CTX) -> *mut X509_STORE;
     fn SSL_CTX_set_verify(
         ctx: *mut SSL_CTX,
         mode: c_int,
@@ -110,6 +122,75 @@ extern "C" {
     fn ERR_get_error() -> c_ulong;
     fn ERR_clear_error();
     fn ERR_error_string_n(e: c_ulong, buf: *mut c_char, len: usize);
+    #[cfg(windows)]
+    fn d2i_X509(px: *mut *mut X509, in_: *mut *const u8, len: c_long) -> *mut X509;
+    #[cfg(windows)]
+    fn X509_STORE_add_cert(ctx: *mut X509_STORE, x: *mut X509) -> c_int;
+    #[cfg(windows)]
+    fn X509_free(a: *mut X509);
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct CertContext {
+    dw_cert_encoding_type: u32,
+    pb_cert_encoded: *const u8,
+    cb_cert_encoded: u32,
+    p_cert_info: *mut c_void,
+    h_cert_store: *mut c_void,
+}
+
+#[cfg(windows)]
+#[link(name = "crypt32")]
+extern "system" {
+    fn CertOpenSystemStoreA(h_prov: *mut c_void, sz_subsystem_protocol: *const u8) -> *mut c_void;
+    fn CertEnumCertificatesInStore(
+        h_cert_store: *mut c_void,
+        p_prev_cert_context: *const CertContext,
+    ) -> *const CertContext;
+    fn CertCloseStore(h_cert_store: *mut c_void, dw_flags: u32) -> c_int;
+}
+
+/// Load trusted Root CA certificates from the Windows system `ROOT` certificate store.
+#[cfg(windows)]
+unsafe fn load_windows_root_certs(ctx: *mut SSL_CTX) -> usize {
+    const X509_ASN_ENCODING: u32 = 0x0000_0001;
+    let store = SSL_CTX_get_cert_store(ctx);
+    if store.is_null() {
+        return 0;
+    }
+    let h_store = CertOpenSystemStoreA(ptr::null_mut(), b"ROOT\0".as_ptr());
+    if h_store.is_null() {
+        return 0;
+    }
+    let mut loaded = 0usize;
+    let mut prev: *const CertContext = ptr::null();
+    loop {
+        let cert_ctx = CertEnumCertificatesInStore(h_store, prev);
+        if cert_ctx.is_null() {
+            break;
+        }
+        prev = cert_ctx;
+        let c = &*cert_ctx;
+        if (c.dw_cert_encoding_type & X509_ASN_ENCODING) == 0
+            || c.pb_cert_encoded.is_null()
+            || c.cb_cert_encoded == 0
+        {
+            continue;
+        }
+        let mut p = c.pb_cert_encoded;
+        let x509 = d2i_X509(ptr::null_mut(), &mut p, c.cb_cert_encoded as c_long);
+        if !x509.is_null() {
+            if X509_STORE_add_cert(store, x509) == 1 {
+                loaded += 1;
+            }
+            // Clear duplicate-cert errors so subsequent additions stay clean.
+            ERR_clear_error();
+            X509_free(x509);
+        }
+    }
+    let _ = CertCloseStore(h_store, 0);
+    loaded
 }
 
 /// Process-wide read-only `SSL_CTX` so we load the system trust store once instead of per handshake.
@@ -169,6 +250,17 @@ fn shared_ssl_ctx() -> Result<*mut SSL_CTX> {
         let _ = SSL_CTX_ctrl(ctx, SSL_CTRL_SET_SESS_CACHE_MODE, SSL_SESS_CACHE_CLIENT, ptr::null_mut());
 
         // Load system trust store once.
+        #[cfg(windows)]
+        {
+            let _ = SSL_CTX_set_default_verify_paths(ctx);
+            ERR_clear_error();
+            let loaded = load_windows_root_certs(ctx);
+            if loaded == 0 {
+                SSL_CTX_free(ctx);
+                return Err("failed to load trusted CA certificates from Windows ROOT store".into());
+            }
+        }
+        #[cfg(not(windows))]
         if SSL_CTX_set_default_verify_paths(ctx) != 1 {
             let err = last_openssl_error("SSL_CTX_set_default_verify_paths");
             SSL_CTX_free(ctx);

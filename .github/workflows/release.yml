@@ -345,6 +345,8 @@ jobs:
           $env:Path = ($env:Path -split ';' | Where-Object { $_ -notmatch 'msys64\\mingw64\\bin' }) -join ';'
           ./out-windows/orvix-windows-x86_64.exe --version
           if ($LASTEXITCODE -ne 0) { throw "orvix.exe --version failed with exit $LASTEXITCODE" }
+          ./out-windows/orvix-windows-x86_64.exe get https://example.org/ | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Windows HTTPS TLS smoke check failed with exit $LASTEXITCODE" }
           python .github/scripts/deep_test.py `
             --platform windows-x86_64 `
             --pre-log out-windows/pre-test-windows.log `
