@@ -1,25 +1,30 @@
-name: Real-Web Stress Test (Linux + Windows + Android -> Telegram ZIP)
+name: Real-Web Stress Test (Turbo Sharded Linux + Windows + Android -> Telegram ZIP)
 
 on:
   workflow_dispatch:
     inputs:
       limit:
-        description: "Number of sites to test (0 = all ~75,171 HTTPS / ~95,700 total)"
+        description: "Number of sites to test (0 = ALL ~75,171 HTTPS / ~95,700 total)"
+        required: true
+        default: "0"
+        type: string
+      concurrency:
+        description: "In-process workers per shard (-j, max 64)"
+        required: true
+        default: "64"
+        type: string
+      chunk_size:
+        description: "URLs per persistent orvix --stdin process"
         required: true
         default: "1000"
         type: string
-      concurrency:
-        description: "Parallel worker count (-j)"
-        required: true
-        default: "24"
-        type: string
       timeout:
-        description: "Per-site timeout in seconds"
+        description: "Per-site timeout in seconds (5-6 recommended for fast sweeps)"
         required: true
-        default: "8"
+        default: "6"
         type: string
       sample:
-        description: "Evenly sample across entire file"
+        description: "Evenly sample when limit > 0"
         required: true
         default: true
         type: boolean
@@ -28,14 +33,6 @@ on:
         required: true
         default: true
         type: boolean
-      mode:
-        description: "ORVIX command mode"
-        required: true
-        default: "data"
-        type: choice
-        options:
-          - data
-          - get
       send_telegram:
         description: "Send combined result ZIP to Telegram"
         required: true
@@ -55,12 +52,11 @@ env:
 
 jobs:
   # ====================================================================
-  # 1. Linux (x86_64 native build + real-web stress test)
+  # 1a. Build Linux binary ONCE (reused by all 4 Linux shards)
   # ====================================================================
-  linux:
-    name: Stress Test Linux
+  build-linux:
+    name: Build Linux
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -70,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libssl-dev zlib1g-dev libbrotli-dev python3
+          sudo apt-get install -y -qq libssl-dev zlib1g-dev libbrotli-dev
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -85,55 +81,79 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p out-linux-bin
           cargo build --release
-          ./target/release/orvix --version
+          cp target/release/orvix out-linux-bin/orvix
+          ./out-linux-bin/orvix --version
 
-      - name: Run Linux real-web stress test
+      - name: Save Linux binary to cache
+        uses: actions/cache/save@v4
+        with:
+          path: out-linux-bin
+          key: orvix-turbo-linux-bin-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # ====================================================================
+  # 1b. Linux 4-shard parallel streaming stress test (256 total workers)
+  # ====================================================================
+  linux:
+    name: Linux Shard ${{ matrix.shard }}/4
+    needs: [build-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore Linux binary
+        uses: actions/cache/restore@v4
+        with:
+          path: out-linux-bin
+          key: orvix-turbo-linux-bin-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+
+      - name: Run Linux shard ${{ matrix.shard }}/4
         env:
           INPUT_LIMIT: ${{ inputs.limit }}
           INPUT_CONCURRENCY: ${{ inputs.concurrency }}
+          INPUT_CHUNK: ${{ inputs.chunk_size }}
           INPUT_TIMEOUT: ${{ inputs.timeout }}
           INPUT_SAMPLE: ${{ inputs.sample }}
           INPUT_HTTPS_ONLY: ${{ inputs.https_only }}
-          INPUT_MODE: ${{ inputs.mode }}
         shell: bash
         run: |
           set -euo pipefail
+          chmod +x out-linux-bin/orvix
           EXTRA_FLAGS=()
-          if [ "$INPUT_SAMPLE" = "true" ]; then
-            EXTRA_FLAGS+=(--sample)
-          fi
-          if [ "$INPUT_HTTPS_ONLY" = "true" ]; then
-            EXTRA_FLAGS+=(--https-only)
-          fi
-          CLEAN_LIMIT="${INPUT_LIMIT//,/}"
-          CLEAN_LIMIT="${CLEAN_LIMIT// /}"
-          CLEAN_LIMIT="${CLEAN_LIMIT:-0}"
+          if [ "$INPUT_SAMPLE" = "true" ]; then EXTRA_FLAGS+=(--sample); fi
+          if [ "$INPUT_HTTPS_ONLY" = "true" ]; then EXTRA_FLAGS+=(--https-only); fi
           python3 .github/scripts/web_stress_test.py \
-            --binary ./target/release/orvix \
+            --binary ./out-linux-bin/orvix \
             --input tests/55000websites.txt \
-            --mode "$INPUT_MODE" \
-            --limit "$CLEAN_LIMIT" \
+            --limit "$INPUT_LIMIT" \
+            --shard "${{ matrix.shard }}/4" \
             -j "$INPUT_CONCURRENCY" \
+            --chunk-size "$INPUT_CHUNK" \
             --timeout "$INPUT_TIMEOUT" \
-            --out-dir out-stress-linux \
-            --progress-every 100 \
+            --out-dir "out-stress-linux-${{ matrix.shard }}" \
             "${EXTRA_FLAGS[@]}"
 
-      - name: Save Linux stress results to cache
+      - name: Save Linux shard results to cache
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: out-stress-linux
-          key: orvix-stress-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out-stress-linux-${{ matrix.shard }}
+          key: orvix-turbo-linux-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # ====================================================================
-  # 2. Windows (native windows-latest MSYS2 static EXE + stress test)
+  # 2a. Build Windows standalone static EXE ONCE (native MSYS2)
   # ====================================================================
-  windows:
-    name: Stress Test Windows
+  build-windows:
+    name: Build Windows EXE
     runs-on: windows-latest
-    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -150,7 +170,6 @@ jobs:
             mingw-w64-x86_64-openssl
             mingw-w64-x86_64-zlib
             mingw-w64-x86_64-brotli
-            mingw-w64-x86_64-python
 
       - name: Install Rust & Windows GNU target
         uses: dtolnay/rust-toolchain@stable
@@ -163,7 +182,7 @@ jobs:
           key: windows-x86_64-msys2-static
           cache-on-failure: true
 
-      - name: Build standalone Windows EXE (static OpenSSL/zlib/brotli)
+      - name: Build & smoke-test standalone Windows EXE
         shell: msys2 {0}
         run: |
           set -euo pipefail
@@ -173,49 +192,81 @@ jobs:
           export HOST_CC=gcc
           export HOST_AR=ar
           MINGW_LIB="$(cygpath -m /mingw64/lib)"
-          echo "Using MINGW_LIB=${MINGW_LIB}"
           export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=${MINGW_LIB} -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon -l ws2_32 -l crypt32 -l gdi32 -l advapi32 -l user32 -l bcrypt"
           cargo build --release --target x86_64-pc-windows-gnu
           cp target/x86_64-pc-windows-gnu/release/orvix.exe out-win-bin/orvix-windows-x86_64.exe
-          ls -lh out-win-bin/orvix-windows-x86_64.exe
 
-      - name: Run Windows real-web stress test
-        env:
-          INPUT_LIMIT: ${{ inputs.limit }}
-          INPUT_CONCURRENCY: ${{ inputs.concurrency }}
-          INPUT_TIMEOUT: ${{ inputs.timeout }}
-          INPUT_SAMPLE: ${{ inputs.sample }}
-          INPUT_HTTPS_ONLY: ${{ inputs.https_only }}
-          INPUT_MODE: ${{ inputs.mode }}
+      - name: Verify Windows EXE TLS (without /mingw64/bin on PATH)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $env:Path = ($env:Path -split ';' | Where-Object { $_ -notmatch 'msys64\\mingw64\\bin' }) -join ';'
           ./out-win-bin/orvix-windows-x86_64.exe --version
           if ($LASTEXITCODE -ne 0) { throw "orvix.exe --version failed with exit $LASTEXITCODE" }
-          $cleanLimit = ($env:INPUT_LIMIT -replace '[,_\s]', '')
-          if (-not $cleanLimit) { $cleanLimit = '0' }
+          ./out-win-bin/orvix-windows-x86_64.exe get https://example.org/ | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Windows HTTPS TLS smoke check failed with exit $LASTEXITCODE" }
+
+      - name: Save Windows EXE to cache
+        uses: actions/cache/save@v4
+        with:
+          path: out-win-bin
+          key: orvix-turbo-win-bin-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # ====================================================================
+  # 2b. Windows 4-shard parallel streaming stress test (256 total workers)
+  # ====================================================================
+  windows:
+    name: Windows Shard ${{ matrix.shard }}/4
+    needs: [build-windows]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore Windows EXE
+        uses: actions/cache/restore@v4
+        with:
+          path: out-win-bin
+          key: orvix-turbo-win-bin-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+
+      - name: Run Windows shard ${{ matrix.shard }}/4
+        env:
+          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_CONCURRENCY: ${{ inputs.concurrency }}
+          INPUT_CHUNK: ${{ inputs.chunk_size }}
+          INPUT_TIMEOUT: ${{ inputs.timeout }}
+          INPUT_SAMPLE: ${{ inputs.sample }}
+          INPUT_HTTPS_ONLY: ${{ inputs.https_only }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
           $extra = @()
           if ($env:INPUT_SAMPLE -eq 'true') { $extra += '--sample' }
           if ($env:INPUT_HTTPS_ONLY -eq 'true') { $extra += '--https-only' }
           python .github/scripts/web_stress_test.py `
             --binary ./out-win-bin/orvix-windows-x86_64.exe `
             --input tests/55000websites.txt `
-            --mode $env:INPUT_MODE `
-            --limit $cleanLimit `
-            -j $env:INPUT_CONCURRENCY `
-            --timeout $env:INPUT_TIMEOUT `
-            --out-dir out-stress-windows `
-            --progress-every 100 `
+            --limit "$env:INPUT_LIMIT" `
+            --shard "${{ matrix.shard }}/4" `
+            -j "$env:INPUT_CONCURRENCY" `
+            --chunk-size "$env:INPUT_CHUNK" `
+            --timeout "$env:INPUT_TIMEOUT" `
+            --out-dir "out-stress-windows-${{ matrix.shard }}" `
             @extra
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Save Windows stress results to cache
+      - name: Save Windows shard results to cache
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: out-stress-windows
-          key: orvix-stress-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out-stress-windows-${{ matrix.shard }}
+          key: orvix-turbo-windows-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
           enableCrossOsArchive: true
 
   # ====================================================================
@@ -341,7 +392,7 @@ jobs:
           cat > out-stress-android/summary.md <<EOF
           - **Build:** PASS (\`${SIZE_BYTES}\` bytes, \`aarch64-linux-android\` ELF64 PIE)
           - **Test compile (\`--no-run\`):** PASS
-          - **Note:** GitHub \`ubuntu-24.04\` (\`x86_64\`) cannot natively execute Android Bionic \`aarch64\` binaries. Run \`python3 .github/scripts/web_stress_test.py --binary orvix ...\` on an Android ARM64 / Termux device for live runtime stats.
+          - **Note:** Live Android ARM64 runtime stress test requires an Android / Termux device.
           EOF
 
       - name: Save Android verification to cache
@@ -349,13 +400,13 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: out-stress-android
-          key: orvix-stress-android-${{ github.run_id }}-${{ github.run_attempt }}
+          key: orvix-turbo-android-${{ github.run_id }}-${{ github.run_attempt }}
 
   # ====================================================================
-  # 4. Bundle Linux + Windows + Android into ONE ZIP -> Telegram
+  # 4. Merge all shards into ONE ZIP -> Telegram
   # ====================================================================
   bundle:
-    name: Bundle All Platforms & Send to Telegram
+    name: Merge Shards & Send to Telegram
     needs: [linux, windows, android]
     if: always()
     runs-on: ubuntu-24.04
@@ -363,30 +414,63 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Restore Linux results
+      - name: Restore Linux shard 1
         uses: actions/cache/restore@v4
         with:
-          path: out-stress-linux
-          key: orvix-stress-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out-stress-linux-1
+          key: orvix-turbo-linux-s1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore Linux shard 2
+        uses: actions/cache/restore@v4
+        with:
+          path: out-stress-linux-2
+          key: orvix-turbo-linux-s2-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore Linux shard 3
+        uses: actions/cache/restore@v4
+        with:
+          path: out-stress-linux-3
+          key: orvix-turbo-linux-s3-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore Linux shard 4
+        uses: actions/cache/restore@v4
+        with:
+          path: out-stress-linux-4
+          key: orvix-turbo-linux-s4-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Restore Windows results
+      - name: Restore Windows shard 1
         uses: actions/cache/restore@v4
         with:
-          path: out-stress-windows
-          key: orvix-stress-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out-stress-windows-1
+          key: orvix-turbo-windows-s1-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+      - name: Restore Windows shard 2
+        uses: actions/cache/restore@v4
+        with:
+          path: out-stress-windows-2
+          key: orvix-turbo-windows-s2-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+      - name: Restore Windows shard 3
+        uses: actions/cache/restore@v4
+        with:
+          path: out-stress-windows-3
+          key: orvix-turbo-windows-s3-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+      - name: Restore Windows shard 4
+        uses: actions/cache/restore@v4
+        with:
+          path: out-stress-windows-4
+          key: orvix-turbo-windows-s4-${{ github.run_id }}-${{ github.run_attempt }}
           enableCrossOsArchive: true
 
       - name: Restore Android verification
         uses: actions/cache/restore@v4
         with:
           path: out-stress-android
-          key: orvix-stress-android-${{ github.run_id }}-${{ github.run_attempt }}
+          key: orvix-turbo-android-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Remove android binary from ZIP payload (keep logs + summary)
+      - name: Clean android binary from ZIP payload
         shell: bash
         run: rm -f out-stress-android/orvix-android-aarch64
 
-      - name: Create combined ZIP & send to Telegram
+      - name: Merge shards & send combined ZIP to Telegram
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
@@ -407,8 +491,8 @@ jobs:
             EXTRA_FLAGS+=(--send-telegram)
           fi
           python3 .github/scripts/web_stress_bundle.py \
-            --linux-dir out-stress-linux \
-            --windows-dir out-stress-windows \
+            --linux-glob "out-stress-linux-*" \
+            --windows-glob "out-stress-windows-*" \
             --android-dir out-stress-android \
             --linux-status "$LINUX_RES" \
             --windows-status "$WINDOWS_RES" \
