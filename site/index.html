@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ORVIX — 2.9 MB AI-Native Web Engine &amp; Privacy Browser</title>
-  <meta name="description" content="ORVIX is a minimal, zero-dependency Rust web browser and high-speed AI scraping engine. 2.97 MiB binary, 5.5 MiB RSS, 4,262 pages/sec local crawl, 19 ms warm REST scrape, sandboxed QuickJS-ng, and 18-tool MCP server.">
+  <meta name="description" content="ORVIX is a minimal, zero-dependency Rust web browser and high-speed AI scraping engine. 3.06 MiB binary, 5.5 MiB RSS, built-in zero-key web search, sandboxed QuickJS-ng, and 19-tool MCP server.">
   <meta name="theme-color" content="#050507">
   <meta property="og:site_name" content="ORVIX">
   <meta property="og:title" content="ORVIX — 2.9 MB AI-Native Web Engine">
@@ -17,7 +17,7 @@
   <meta property="og:image:alt" content="ORVIX — 2.9 MB AI-Native Web Engine">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ORVIX — 2.9 MB AI-Native Web Engine">
-  <meta name="twitter:description" content="2.97 MiB binary, 5.5 MiB RSS, 4,262 pages/sec local crawl, 19 ms warm REST scrape, sandboxed QuickJS-ng, and 18-tool MCP server.">
+  <meta name="twitter:description" content="3.06 MiB binary, 5.5 MiB RSS, built-in zero-key web search, sandboxed QuickJS-ng, and 19-tool MCP server.">
   <meta name="twitter:image" content="./assets/og-preview.png">
   <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="16x16" href="./assets/favicon-16.png">
@@ -65,11 +65,11 @@
         <div class="hero-logo-wrap">
           <img class="hero-logo" src="./assets/logo.png" alt="ORVIX Logo">
         </div>
-        <div class="pill"><span class="pill-dot"></span>v1.2.2 &middot; Pure Rust &middot; 0 crates.io deps</div>
+        <div class="pill"><span class="pill-dot"></span>v1.3.0 &middot; Pure Rust &middot; 0 crates.io deps</div>
         <h1>The <span class="grad">2.9 MB</span> web engine built for AI &amp; speed.</h1>
         <p class="lead">
           No Chromium. No Blink. No V8. No telemetry. Extract clean Markdown, JSON-LD,
-          and RAG chunks in milliseconds — with sandboxed QuickJS-ng and an 18-tool MCP server built in.
+          and RAG chunks in milliseconds — with zero-key web search, sandboxed QuickJS-ng, and a 19-tool MCP server built in.
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="./docs/">Read the Docs</a>
@@ -85,7 +85,7 @@
           <div class="metric"><strong>3.06 MiB</strong><span>Stripped release binary</span></div>
           <div class="metric"><strong>5.5 MiB</strong><span>RSS in AI mode (Linux)</span></div>
           <div class="metric"><strong>4,262 p/s</strong><span>100-page JSONL crawl</span></div>
-          <div class="metric"><strong>18 Tools</strong><span>Built-in MCP server</span></div>
+          <div class="metric"><strong>19 Tools</strong><span>Built-in MCP server</span></div>
         </div>
       </div>
     </section>
@@ -229,7 +229,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
             </thead>
             <tbody>
               <tr><td><code>CLI</code></td><td>CLI parser, short commands, parallel crawler, TUI, X11 <code>--gui</code>, <code>orvix mcp</code></td><td><code>std</code> only</td></tr>
-              <tr><td><code>Agent</code></td><td>JSON parser/serializer, session engine, JSON-RPC loop, HTTP control API, 18-tool MCP</td><td><code>std</code> only</td></tr>
+              <tr><td><code>Agent</code></td><td>JSON parser/serializer, session engine, JSON-RPC loop, HTTP control API, 19-tool MCP</td><td><code>std</code> only</td></tr>
               <tr><td><code>Net</code></td><td>HTTP/1.1 keep-alive, strict OpenSSL TLS, gzip/deflate/brotli, cookies, tracker blocking</td><td><code>std</code> + OpenSSL/zlib/brotli</td></tr>
               <tr><td><code>DOM</code></td><td>Arena DOM, HTML parser, CSS cascade, selectors, XML sitemap, structured &amp; RAG extraction</td><td><code>std</code> only</td></tr>
               <tr><td><code>Layout</code></td><td>Block/inline/flex/grid/table layout, inline SVG, PNG encoder, optional FreeType visual mode</td><td><code>std</code> (+ FreeType in visual)</td></tr>

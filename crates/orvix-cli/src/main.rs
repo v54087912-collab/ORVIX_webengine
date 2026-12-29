@@ -161,6 +161,54 @@ fn run() -> Result<(), String> {
             sitemap_url,
             format,
         } => crawl_sitemap(&cfg.options, &sitemap_url, format),
+        Mode::Search { query, format } => {
+            let mut session = build_session_for_format(&cfg.options, format, false)?;
+            let (engine, results) = session
+                .search_web(&query, cfg.options.search_limit, cfg.options.search_url.as_deref())
+                .map_err(|e| format!("search failed: {}", e))?;
+            match format {
+                args::DumpFormat::Markdown => {
+                    for (idx, r) in results.iter().enumerate() {
+                        println!("{}. [{}]({})", idx + 1, r.title, r.url);
+                        if !r.snippet.is_empty() {
+                            println!("   {}", r.snippet);
+                        }
+                    }
+                }
+                args::DumpFormat::Text => {
+                    for (idx, r) in results.iter().enumerate() {
+                        println!("{}. {} — {}", idx + 1, r.title, r.url);
+                        if !r.snippet.is_empty() {
+                            println!("   {}", r.snippet);
+                        }
+                    }
+                }
+                _ => {
+                    let items: Vec<JsonValue> = results
+                        .into_iter()
+                        .map(|r| {
+                            JsonValue::object(vec![
+                                ("title", JsonValue::string(r.title)),
+                                ("url", JsonValue::string(r.url)),
+                                ("snippet", JsonValue::string(r.snippet)),
+                            ])
+                        })
+                        .collect();
+                    let count = items.len();
+                    let payload = JsonValue::object(vec![
+                        ("query", JsonValue::string(query)),
+                        ("engine", JsonValue::string(engine)),
+                        ("count", JsonValue::Number(count as f64)),
+                        ("results", JsonValue::Array(items)),
+                    ]);
+                    println!("{}", stringify(&payload));
+                }
+            }
+            if cfg.options.show_stats {
+                eprint!("{}", format_stats(&session));
+            }
+            Ok(())
+        }
         Mode::Doctor => run_doctor(),
         Mode::Update {
             check_only,

@@ -31,7 +31,7 @@
 - **2.92 MiB binary (~1.4 MB zipped).** Links only system libraries (`OpenSSL`, `zlib`, `brotli`). Zero crates.io dependencies.
 - **5.6 MB RSS &amp; 2,897 pages/sec.** AI mode (`--profile ai`) skips external CSS and full CSS cascade while respecting inline `display: none` — cutting Wikipedia/GitHub RAM by **10–14&times;**.
 - **AI-ready out of the box.** One-line `get`, `data`, `crawl`, `sitemap`, `shot`, zero-JS JSON-LD/`__NEXT_DATA__` extraction, RAG `--chunk`ing, `--max-tokens` budgets, `--selector` DOM fast path, `--js-auto` adaptive SPA hydration, and streaming flat-RAM JSONL.
-- **Built-in 18-tool MCP server.** Ready for Claude Code, Cursor, and Codex (`orvix mcp`).
+- **Built-in 19-tool MCP server.** Ready for Claude Code, Cursor, and Codex (`orvix mcp`).
 - **Prebuilt for 3 platforms.** Linux `x86_64` (default + visual), Windows `x86_64` (portable DLL bundle tested without MSYS2), and Android `AArch64` (`ELF64 PIE`, slim static OpenSSL 3.4).
 
 ## Verified CI Performance
@@ -92,7 +92,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
 }
 ```
 
-Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`.
+Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`, `search`.
 
 ## Build from Source
 

@@ -2153,4 +2153,228 @@ mod tests {
         assert!(!cleaned.contains(repeated), "3rd occurrence should be stripped");
         assert!(cleaned.contains("Unique three body text."));
     }
+
+    #[test]
+    fn ddg_search_extraction_unwraps_uddg_and_skips_ads() {
+        assert_eq!(percent_decode("a%20b+c%2F%3A"), "a b c/:");
+        assert_eq!(
+            unwrap_ddg_url(
+                "//duckduckgo.com/l/?uddg=https%3A%2F%2Frust-lang.org%2F&rut=abc123"
+            ),
+            "https://rust-lang.org/"
+        );
+        let doc = parse_html(
+            r#"<html><body>
+                <div class="result results_links">
+                    <h2 class="result__title">
+                        <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Frust-lang.org%2F&amp;rut=1">Rust Programming</a>
+                    </h2>
+                    <a class="result__snippet" href="#">Reliable and efficient software.</a>
+                </div>
+                <div class="result result--ad">
+                    <a class="result__a" href="https://duckduckgo.com/y.js?ad_domain=spam.test">Sponsored Ad</a>
+                    <a class="result__snippet" href="#">Buy now</a>
+                </div>
+                <div class="result">
+                    <a class="result__a" href="https://doc.rust-lang.org/book/">The Rust Book</a>
+                    <div class="result__snippet">Learn Rust from scratch.</div>
+                </div>
+            </body></html>"#,
+        );
+        let results = extract_ddg_results(&doc, 10);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].title, "Rust Programming");
+        assert_eq!(results[0].url, "https://rust-lang.org/");
+        assert_eq!(results[0].snippet, "Reliable and efficient software.");
+        assert_eq!(results[1].title, "The Rust Book");
+        assert_eq!(results[1].url, "https://doc.rust-lang.org/book/");
+        assert_eq!(results[1].snippet, "Learn Rust from scratch.");
+        assert_eq!(extract_ddg_results(&doc, 1).len(), 1);
+    }
+}
+
+/// A single web search result extracted from HTML/JSON search engines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchResult {
+    pub title: String,
+    pub url: String,
+    pub snippet: String,
+}
+
+/// Decode `application/x-www-form-urlencoded` / percent-encoded UTF-8 text.
+pub fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                    out.push((hi << 4) | lo);
+                    i += 3;
+                } else {
+                    out.push(b'%');
+                    i += 1;
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Unwrap DuckDuckGo redirect URLs (`duckduckgo.com/l/?uddg=<encoded>`) to direct URLs.
+pub fn unwrap_ddg_url(href: &str) -> String {
+    let trimmed = href.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let normalized = if trimmed.starts_with("//") {
+        format!("https:{}", trimmed)
+    } else {
+        trimmed.to_string()
+    };
+    if normalized.contains("duckduckgo.com/l/") {
+        if let Some((_, query)) = normalized.split_once('?') {
+            for pair in query.split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if k == "uddg" {
+                        let decoded = percent_decode(v);
+                        if decoded.starts_with("http://") || decoded.starts_with("https://") {
+                            return decoded;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    normalized
+}
+
+fn has_css_class(doc: &Document, id: NodeId, target: &str) -> bool {
+    doc.attr(id, "class")
+        .map(|cls| cls.split_ascii_whitespace().any(|c| c == target))
+        .unwrap_or(false)
+}
+
+fn find_descendant_with_class(doc: &Document, root: NodeId, target: &str) -> Option<NodeId> {
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        if id != root && has_css_class(doc, id, target) {
+            return Some(id);
+        }
+        let node = doc.node(id);
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+    None
+}
+
+/// Extract clean organic web search results from a DuckDuckGo HTML (`html.duckduckgo.com/html/`) document.
+pub fn extract_ddg_results(doc: &Document, limit: usize) -> Vec<SearchResult> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let mut results = Vec::new();
+    let mut seen_urls = std::collections::HashSet::new();
+
+    // First pass: structured `.result` containers (gives accurate title + snippet pairing).
+    let mut stack = vec![doc.root];
+    while let Some(id) = stack.pop() {
+        if results.len() >= limit {
+            break;
+        }
+        if has_css_class(doc, id, "result") && !has_css_class(doc, id, "result--ad") {
+            if let Some(a_id) = find_descendant_with_class(doc, id, "result__a") {
+                if let Some(raw_href) = doc.attr(a_id, "href") {
+                    let url = unwrap_ddg_url(raw_href);
+                    if (url.starts_with("http://") || url.starts_with("https://"))
+                        && !url.contains("duckduckgo.com/y.js")
+                        && seen_urls.insert(url.clone())
+                    {
+                        let title = doc
+                            .text_content(a_id)
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let snippet = find_descendant_with_class(doc, id, "result__snippet")
+                            .map(|sid| {
+                                doc.text_content(sid)
+                                    .split_whitespace()
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            })
+                            .unwrap_or_default();
+                        if !title.is_empty() {
+                            results.push(SearchResult {
+                                title,
+                                url,
+                                snippet,
+                            });
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        let node = doc.node(id);
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+
+    // Fallback: scan any standalone `result__a` anchors if containers differed.
+    if results.is_empty() {
+        let mut stack = vec![doc.root];
+        while let Some(id) = stack.pop() {
+            if results.len() >= limit {
+                break;
+            }
+            if has_css_class(doc, id, "result__a") {
+                if let Some(raw_href) = doc.attr(id, "href") {
+                    let url = unwrap_ddg_url(raw_href);
+                    if (url.starts_with("http://") || url.starts_with("https://"))
+                        && !url.contains("duckduckgo.com/y.js")
+                        && seen_urls.insert(url.clone())
+                    {
+                        let title = doc
+                            .text_content(id)
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        if !title.is_empty() {
+                            results.push(SearchResult {
+                                title,
+                                url,
+                                snippet: String::new(),
+                            });
+                        }
+                    }
+                }
+            }
+            let node = doc.node(id);
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+    }
+
+    results
 }

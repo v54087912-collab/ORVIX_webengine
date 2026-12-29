@@ -317,7 +317,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             assert r.returncode == 0, r.stderr
             replies = [json.loads(line) for line in r.stdout.strip().splitlines() if line.strip()]
             tools = replies[-1]["result"]["tools"]
-            assert len(tools) >= 18, f"expected >=18 MCP tools, got {len(tools)}"
+            assert len(tools) >= 19, f"expected >=19 MCP tools, got {len(tools)}"
             return f"{len(tools)} MCP tools listed"
 
         def chk_rss_stats():
@@ -504,7 +504,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             (f"{label}: 100-page streaming JSONL crawl (-j 4)", chk_crawl_jsonl),
             (f"{label}: privacy HTTPS-only guard", chk_privacy_block),
             (f"{label}: PNG screenshot 800x480", chk_screenshot),
-            (f"{label}: MCP stdio (18 tools)", chk_mcp),
+            (f"{label}: MCP stdio (19 tools)", chk_mcp),
             (f"{label}: RSS memory stats", chk_rss_stats),
         ]:
             results.append(run_check(name, fn))

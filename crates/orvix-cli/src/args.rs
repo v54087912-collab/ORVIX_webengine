@@ -68,6 +68,7 @@ pub enum Mode {
     Mcp,
     Crawl { seed_url: String, format: DumpFormat },
     Sitemap { sitemap_url: String, format: DumpFormat },
+    Search { query: String, format: DumpFormat },
     Doctor,
     Update { check_only: bool, rollback: bool },
 }
@@ -85,6 +86,8 @@ pub struct Options {
     pub chunk_size: Option<usize>,
     pub crawl_depth: usize,
     pub max_pages: usize,
+    pub search_limit: usize,
+    pub search_url: Option<String>,
     pub allow_subdomains: bool,
     pub include_patterns: Vec<String>,
     pub exclude_patterns: Vec<String>,
@@ -137,6 +140,8 @@ impl Options {
             chunk_size: None,
             crawl_depth: 1,
             max_pages: 50,
+            search_limit: 10,
+            search_url: None,
             allow_subdomains: false,
             include_patterns: Vec::new(),
             exclude_patterns: Vec::new(),
@@ -430,6 +435,29 @@ where
                     return Err("--max-pages must be greater than 0".to_string());
                 }
                 opts.max_pages = n;
+                i += 1;
+            }
+            "--limit" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--limit requires a positive integer".to_string())?;
+                let n: usize = val
+                    .parse()
+                    .map_err(|_| format!("invalid --limit value '{}'", val))?;
+                if n == 0 || n > 50 {
+                    return Err("--limit must be between 1 and 50".to_string());
+                }
+                opts.search_limit = n;
+                i += 1;
+            }
+            "--search-url" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--search-url requires a URL".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--search-url must not be empty".to_string());
+                }
+                opts.search_url = Some(val.trim().to_string());
                 i += 1;
             }
             "--js-auto" => {
@@ -727,6 +755,21 @@ where
                             }
                             opts.max_pages = n;
                         }
+                        "--limit" => {
+                            let n: usize = v
+                                .parse()
+                                .map_err(|_| format!("invalid --limit value '{}'", v))?;
+                            if n == 0 || n > 50 {
+                                return Err("--limit must be between 1 and 50".to_string());
+                            }
+                            opts.search_limit = n;
+                        }
+                        "--search-url" => {
+                            if v.trim().is_empty() {
+                                return Err("--search-url must not be empty".to_string());
+                            }
+                            opts.search_url = Some(v.trim().to_string());
+                        }
                         "--max-chars" => {
                             let n: usize = v
                                 .parse()
@@ -770,7 +813,11 @@ where
     }
 
     let subcmd = positional.first().map(|s| s.as_str());
-    let has_explicit_mode = dump_format.is_some()
+    let allow_search_format = subcmd == Some("search")
+        && screenshot_path.is_none()
+        && !agent_mode
+        && serve_addr.is_none();
+    let has_explicit_mode = (!allow_search_format && dump_format.is_some())
         || screenshot_path.is_some()
         || agent_mode
         || serve_addr.is_some();
@@ -797,6 +844,10 @@ where
                 positional.remove(0);
                 (false, Some("sitemap"))
             }
+            Some("search") => {
+                positional.remove(0);
+                (false, Some("search"))
+            }
             Some("shot") => {
                 positional.remove(0);
                 (false, Some("shot"))
@@ -820,7 +871,7 @@ where
 
     if matches!(
         short_subcmd,
-        Some("get") | Some("data") | Some("crawl") | Some("sitemap")
+        Some("get") | Some("data") | Some("crawl") | Some("sitemap") | Some("search")
     ) && !profile_explicit
     {
         profile = RuntimeProfile::Ai;
@@ -902,6 +953,15 @@ where
                 Mode::Sitemap {
                     sitemap_url: positional.remove(0),
                     format: DumpFormat::Jsonl,
+                }
+            }
+            "search" => {
+                if positional.is_empty() {
+                    return Err("search requires a <query>".to_string());
+                }
+                Mode::Search {
+                    query: positional.join(" "),
+                    format: dump_format.unwrap_or(DumpFormat::Json),
                 }
             }
             "shot" => {
@@ -1012,6 +1072,7 @@ USAGE:
   orvix data <url> [OPTIONS]
   orvix crawl <url> [--depth N] [--max-pages N] [-j N] [OPTIONS]
   orvix sitemap <sitemap.xml-url> [--max-pages N] [-j N] [OPTIONS]
+  orvix search <query> [--limit N] [--search-url <url>] [OPTIONS]
   orvix shot <url> <out.png|out.ppm> [OPTIONS]
   orvix doctor
   orvix update [--check|--rollback]
@@ -1027,6 +1088,7 @@ SHORT COMMANDS (AI-ready defaults):
   data <url>...            Structured zero-JS JSON (meta, OG, JSON-LD, __NEXT_DATA__, md)
   crawl <url>              Same-domain parallel BFS crawler streaming JSONL
   sitemap <url>            Parse XML sitemap (+ index) and stream-scrape URLs as JSONL
+  search <query>           Free zero-key web search (DuckDuckGo HTML / optional SearXNG)
   shot <url> <out.png>     Clean viewport screenshot
   doctor                   Run self-diagnostics (DOM, QuickJS-ng, RSS, TLS client)
   update [--check|--rollback] Self-update via HTTPS + SHA-256 (or roll back 1 version)
@@ -1049,6 +1111,8 @@ MODES:
   --chunk <N>              Split markdown into RAG-ready chunks (~N chars each)
   --depth <N>              Max BFS link depth for `crawl` (0..=16, default: 1)
   --max-pages <N>          Max pages fetched by `crawl` (default: 50)
+  --limit <N>              Max results returned by `search` (1..=50, default: 10)
+  --search-url <url>       Custom SearXNG /search endpoint URL for `search` (JSON)
   --allow-subdomains       Allow `crawl` to follow subdomains of the seed host
   --include <substr>       Only crawl/sitemap URLs containing <substr> (repeatable)
   --exclude <substr>       Skip crawl/sitemap URLs containing <substr> (repeatable)

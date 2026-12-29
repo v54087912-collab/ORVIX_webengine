@@ -74,7 +74,7 @@
       <p>
         <strong>ORVIX</strong> is a minimal, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with
         <strong>zero crates.io dependencies</strong>. It combines a 2.97 MiB footprint (5.5 MiB RSS, 4,262 p/s crawl, 19 ms warm REST scrape) with parallel crawling, zero-JS structured extraction,
-        adaptive QuickJS-ng hydration, and a built-in 18-tool MCP server.
+        adaptive QuickJS-ng hydration, zero-key web search, and a built-in 19-tool MCP server.
       </p>
       <div class="callout">
         <strong>For AI Agents &amp; LLMs:</strong> Fetch
@@ -123,7 +123,12 @@ ORVIX_DISABLE_AUTO_UPDATE=1 orvix</pre>
       <p><code>get</code>, <code>data</code>, <code>crawl</code>, and <code>sitemap</code> default to <code>--profile ai</code> (zero CSS cascade, JS off, trackers blocked, main-content extraction on).</p>
       <div class="code-wrap">
         <button class="copy-btn">Copy</button>
-        <pre># Clean main-content Markdown
+        <pre># Free zero-key web search (DuckDuckGo HTML default, optional SearXNG JSON)
+orvix search "rust web engine" --limit 5
+orvix search "rust web engine" --limit 5 --dump markdown
+orvix search "rust web engine" --search-url https://searx.example/search
+
+# Clean main-content Markdown
 orvix get https://example.org
 
 # DOM-only fast path with CSS selector &amp; token budget

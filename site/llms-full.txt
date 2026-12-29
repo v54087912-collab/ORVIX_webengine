@@ -11,7 +11,7 @@ License: Proprietary (All Rights Reserved)
 - Linux x86_64: 3,209,368 bytes (3.06 MiB default) / 3,239,032 bytes (3.09 MiB visual)
 - Windows x86_64: 9,427,968 bytes (8.99 MiB standalone static PE32+ EXE — zero external DLLs!)
 - Android AArch64: 7,280,432 bytes (6.94 MiB ELF64 PIE stripped binary, static OpenSSL 3.4 + zlib + brotli + QuickJS-ng)
-- All-in-one release bundle: `orvix-all-platforms-v1.2.2-*.zip` (~9.5 MiB) with auto-merged `latest.json` and `SHA256SUMS.txt`
+- All-in-one release bundle: `orvix-all-platforms-v1.3.0-*.zip` (~9.5 MiB) with auto-merged `latest.json` and `SHA256SUMS.txt`
 - AI Mode RSS (Linux): 5.5 MiB (default) / 6.3 MiB (visual)
 - Heavy CSS RSS (`--css`, copy-on-write `Arc` custom properties + `display:none` subtree skipping): Wikipedia 29.3 MiB (down from 285.5 MiB, 9.7x lower), GitHub 36.3 MiB (down from 462.9 MiB, 12.8x lower)
 - Warm `POST /scrape`: 19.0 ms wall (17 ms inner) on `example.com`
@@ -124,7 +124,7 @@ Cursor (`.cursor/mcp.json`):
   }
 }
 ```
-Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`.
+Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`, `search`.
 
 - Warm HTTP API: `orvix --serve 127.0.0.1:8765` exposing `POST /scrape` and parallel `POST /batch` JSON endpoints
 - Health check: `orvix doctor` (OS/arch, RSS on Linux & Windows, DOM+AI fast path, QuickJS-ng)

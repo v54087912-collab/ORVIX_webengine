@@ -498,6 +498,7 @@ fn is_known_tool(name: &str) -> bool {
             | "stats"
             | "cookies_clear"
             | "block_domain"
+            | "search"
     )
 }
 
@@ -539,6 +540,12 @@ fn validate_tool_arguments(name: &str, args: &JsonValue) -> Result<(), String> {
             let domain = require_str(args, "domain")?;
             if domain.trim().is_empty() {
                 return Err("block_domain requires non-empty 'domain'".into());
+            }
+        }
+        "search" => {
+            let query = require_str(args, "query")?;
+            if query.trim().is_empty() {
+                return Err("search requires non-empty 'query'".into());
             }
         }
         "snapshot" => {
@@ -774,6 +781,18 @@ fn tool_definitions() -> Vec<JsonValue> {
             schema_object(
                 vec![("domain", schema_string("Domain name to block"))],
                 &["domain"],
+            ),
+        ),
+        tool(
+            "search",
+            "Search the web with zero API keys via DuckDuckGo HTML (default) or a custom SearXNG JSON endpoint.",
+            schema_object(
+                vec![
+                    ("query", schema_string("Search query string")),
+                    ("limit", schema_integer("Maximum number of results to return (1..=50, default 10)")),
+                    ("search_url", schema_string("Optional SearXNG /search endpoint URL returning JSON")),
+                ],
+                &["query"],
             ),
         ),
     ]

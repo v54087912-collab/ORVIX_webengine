@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex};
 
 use orvix_dom::{
     apply_styles_subtree, apply_styles_with_compiled, build_form_submission,
-    build_snapshot_with_options, compile_stylesheet, extract_links_only, extract_selector_content,
-    extract_structured_data, format_agent_snapshot, is_spa_shell, parse_html, resolve_url,
-    set_input_value, CompiledStylesheet, Document, ExtractMode, ExtractOptions, NodeId, NodeKind,
-    PageSnapshot,
+    build_snapshot_with_options, compile_stylesheet, extract_ddg_results, extract_links_only,
+    extract_selector_content, extract_structured_data, format_agent_snapshot, is_spa_shell,
+    parse_html, resolve_url, set_input_value, url_encode, CompiledStylesheet, Document,
+    ExtractMode, ExtractOptions, NodeId, NodeKind, PageSnapshot, SearchResult,
 };
 use orvix_js::{JsConfig, JsError, JsRuntime, JsStats};
 use orvix_layout::{draw_chrome_bar, render_layout, LayoutResult};
@@ -662,6 +662,65 @@ impl BrowserSession {
 
     pub fn with_defaults() -> Self {
         Self::new(SessionConfig::default())
+    }
+
+    /// Search the web without API keys via DuckDuckGo HTML (default) or a custom SearXNG JSON URL.
+    /// Does not modify the session's currently loaded document or navigation history.
+    pub fn search_web(
+        &mut self,
+        query: &str,
+        limit: usize,
+        search_url: Option<&str>,
+    ) -> Result<(&'static str, Vec<SearchResult>), AgentError> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Err(AgentError::InvalidInput("search query must not be empty".into()));
+        }
+        let max_results = limit.clamp(1, 50);
+        let encoded = url_encode(q);
+
+        if let Some(base) = search_url.map(str::trim).filter(|s| !s.is_empty()) {
+            let sep = if base.contains('?') { '&' } else { '?' };
+            let target = format!("{}{}q={}&format=json", base, sep, encoded);
+            let resp = self.client.get(&target)?;
+            let ct = resp.header("content-type").unwrap_or("application/json");
+            let text = decode_text(&resp.body, ct);
+            let val = parse_json(&text).map_err(|e| {
+                AgentError::InvalidInput(format!("invalid SearXNG JSON from '{}': {}", base, e))
+            })?;
+            let mut results = Vec::new();
+            if let Some(arr) = val.get("results").and_then(JsonValue::as_array) {
+                for item in arr {
+                    if results.len() >= max_results {
+                        break;
+                    }
+                    let url = item.get_str("url").unwrap_or("").trim().to_string();
+                    let title = item.get_str("title").unwrap_or("").trim().to_string();
+                    let snippet = item
+                        .get_str("content")
+                        .or_else(|| item.get_str("snippet"))
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if !url.is_empty() && !title.is_empty() {
+                        results.push(SearchResult {
+                            title,
+                            url,
+                            snippet,
+                        });
+                    }
+                }
+            }
+            return Ok(("searxng", results));
+        }
+
+        let target = format!("https://html.duckduckgo.com/html/?q={}", encoded);
+        let resp = self.client.get(&target)?;
+        let ct = resp.header("content-type").unwrap_or("text/html; charset=utf-8");
+        let html = decode_text(&resp.body, ct);
+        let doc = parse_html(&html);
+        let results = extract_ddg_results(&doc, max_results);
+        Ok(("duckduckgo-html", results))
     }
 
     /// Navigate to a URL (HTTP, HTTPS, file://, or data:).
