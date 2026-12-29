@@ -78,7 +78,7 @@ pub fn run_interactive(
 }
 
 fn print_welcome() {
-    println!("orvix 0.1.0 — zero-Google, privacy-first minimal browser");
+    println!("orvix {} — zero-Google, privacy-first minimal browser", env!("CARGO_PKG_VERSION"));
     println!("Defaults: compat profile | JS ON | HTTP allowed | tracker blocker OFF | no telemetry | in-memory cookies");
     println!("Privacy: pass --profile privacy for HTTPS-only, tracker blocking, and JS off.");
     println!("Commands: g <url> | <N>/c <ref> | f <ref> <val> | s <ref> | js <expr> | console | wait [ms] | b | fw | r | l | p <file.png> | t | info | clear | q");
