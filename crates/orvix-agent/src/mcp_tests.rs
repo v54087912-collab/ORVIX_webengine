@@ -555,7 +555,7 @@ fn mcp_search_tool_uses_searxng_and_preserves_page() {
     });
 
     let mut session = BrowserSession::new(SessionConfig::for_profile(RuntimeProfile::Ai));
-    let mut server = McpServer::new_borrowed(&mut session);
+    let mut server = McpServer::new(&mut session);
     let _ = initialize(&mut server, MCP_PROTOCOL_VERSION);
 
     let list_resp = server
