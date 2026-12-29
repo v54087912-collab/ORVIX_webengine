@@ -33,7 +33,7 @@
   `orvix mcp`
 
 ## Key Benchmarks (Verified)
-- Binary size: 2.97 MiB (Linux default) / 3.00 MiB (Linux visual) / 6.86 MiB (Android ARM64) / 7.94 MiB (Windows standalone single EXE, zero DLLs)
+- Binary size: 3.06 MiB (Linux default) / 3.09 MiB (Linux visual) / 6.94 MiB (Android ARM64) / 8.02 MiB (Windows standalone single EXE, zero DLLs)
 - RSS memory (Linux AI mode): 5.5 MiB (default) / 6.3 MiB (visual)
 - Heavy CSS RSS (`--css`, Arc CoW custom properties): Wikipedia 29.3 MiB (9.7x lower), GitHub 36.3 MiB (12.8x lower)
 - Warm REST `POST /scrape`: 19 ms (keep-alive + DNS/TLS pool reuse)
