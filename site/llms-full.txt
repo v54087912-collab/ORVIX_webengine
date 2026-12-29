@@ -126,7 +126,7 @@ Cursor (`.cursor/mcp.json`):
 ```
 Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`.
 
-- Zero-dep SDKs: `sdk/orvix.py` (Python) and `sdk/orvix.mjs` (Node/Bun/Deno), each providing CLI (`Orvix`) and warm HTTP (`OrvixHttp` → `POST /scrape`, `POST /batch`) clients
+- Warm HTTP API: `orvix --serve 127.0.0.1:8765` exposing `POST /scrape` and parallel `POST /batch` JSON endpoints
 - Health check: `orvix doctor` (OS/arch, RSS on Linux & Windows, DOM+AI fast path, QuickJS-ng)
 - Warm HTTP REST endpoints (`orvix --serve 127.0.0.1:8765 [--token <tok>]`):
   - `POST /scrape` — `{ "url", "selector"?, "max_chars"?, "max_tokens"?, "chunk"? }`
