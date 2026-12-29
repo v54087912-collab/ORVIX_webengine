@@ -3685,6 +3685,17 @@ fn parse_length_atom(val: &str, em_base: f32, rem_base: f32, pct_base: f32) -> O
     if let Some(num) = s.strip_suffix("pt") {
         return num.trim().parse::<f32>().ok().map(|n| n * (4.0 / 3.0));
     }
+    if let Some(num) = s.strip_suffix("vw") {
+        return num.trim().parse::<f32>().ok().map(|n| n * 1024.0 / 100.0);
+    }
+    if let Some(num) = s
+        .strip_suffix("dvh")
+        .or_else(|| s.strip_suffix("svh"))
+        .or_else(|| s.strip_suffix("lvh"))
+        .or_else(|| s.strip_suffix("vh"))
+    {
+        return num.trim().parse::<f32>().ok().map(|n| n * 768.0 / 100.0);
+    }
     if let Some(num) = s.strip_suffix('%') {
         return num.trim().parse::<f32>().ok().map(|n| n * pct_base / 100.0);
     }

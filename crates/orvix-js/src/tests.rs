@@ -1372,4 +1372,33 @@ fn import_meta_url_audio_image_and_fonts() {
     let _ = err_rt.execute_page_scripts(&mut err_doc, &mut client, "https://example.org/");
     let logs = err_rt.console_logs().join("\n");
     assert!(logs.contains("TypeError: real_console_err"), "logs={logs:?}");
+
+    // Verify isSameNode / isEqualNode (used by Next.js updateHead on react.dev).
+    let mut eq_rt = JsRuntime::new(JsConfig::default()).expect("init js runtime");
+    let mut eq_doc = parse_html(
+        r#"<html><body>
+          <meta id="m1" name="desc" content="hi">
+          <meta id="m2" name="desc" content="hi">
+          <meta id="m3" name="desc" content="bye">
+          <pre id="out"></pre>
+          <script>
+            const m1 = document.getElementById("m1");
+            const m2 = document.getElementById("m2");
+            const m3 = document.getElementById("m3");
+            document.getElementById("out").textContent = JSON.stringify({
+              same: m1.isSameNode(m1),
+              notSame: !m1.isSameNode(m2),
+              diffAttr: !m1.isEqualNode(m3),
+              cloneEq: m1.isEqualNode(m1.cloneNode(true)),
+            });
+          </script>
+        </body></html>"#,
+    );
+    let stats = eq_rt.execute_page_scripts(&mut eq_doc, &mut client, "https://example.org/");
+    assert_eq!(stats.scripts_failed, 0, "stats={stats:?}");
+    let eq_out = eq_doc.text_content(eq_doc.get_element_by_id_within(eq_doc.root, "out").unwrap());
+    assert!(eq_out.contains(r#""same":true"#), "{eq_out}");
+    assert!(eq_out.contains(r#""notSame":true"#), "{eq_out}");
+    assert!(eq_out.contains(r#""diffAttr":true"#), "{eq_out}");
+    assert!(eq_out.contains(r#""cloneEq":true"#), "{eq_out}");
 }

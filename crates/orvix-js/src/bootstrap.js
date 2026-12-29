@@ -665,6 +665,39 @@
             const nid = host.cloneNode(getNodeId(this), !!deep);
             return wrapNode(nid);
         }
+        isSameNode(other) {
+            return getNodeId(this) >= 0 && getNodeId(this) === getNodeId(other);
+        }
+        isEqualNode(other) {
+            if (!other || typeof other !== "object") return false;
+            const a = getNodeId(this);
+            const b = getNodeId(other);
+            if (a < 0 || b < 0) return false;
+            if (a === b) return true;
+            if (this.nodeType !== other.nodeType) return false;
+            if (this.nodeName !== other.nodeName) return false;
+            if (this.nodeType === 3 || this.nodeType === 8) {
+                return this.nodeValue === other.nodeValue;
+            }
+            if (this.nodeType === 1) {
+                const an = host.getAttrNames(a);
+                const bn = host.getAttrNames(b);
+                if (an.length !== bn.length) return false;
+                for (let i = 0; i < an.length; i++) {
+                    const name = an[i];
+                    if (host.getAttr(a, name) !== host.getAttr(b, name)) return false;
+                }
+            }
+            const ac = host.childNodes(a);
+            const bc = host.childNodes(b);
+            if (ac.length !== bc.length) return false;
+            for (let i = 0; i < ac.length; i++) {
+                const ca = wrapNode(ac[i]);
+                const cb = wrapNode(bc[i]);
+                if (!ca || !cb || !ca.isEqualNode(cb)) return false;
+            }
+            return true;
+        }
         contains(other) {
             const oid = getNodeId(other);
             if (oid < 0) return false;
