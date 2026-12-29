@@ -195,7 +195,7 @@ def run_batch_chunk(
     payload = ("\n".join(chunk_urls) + "\n").encode("utf-8")
     # Safe generous wall-clock timeout per chunk
     per_wave = max(1, (len(chunk_urls) + jobs - 1) // max(1, jobs))
-    chunk_timeout = max(30, min(600, per_wave * max(2, timeout_s) + 30))
+    chunk_timeout = max(30, min(120, per_wave * max(2, timeout_s) + 30))
 
     cmd = [
         binary,
@@ -235,6 +235,19 @@ def run_batch_chunk(
         feeder = threading.Thread(target=_feed, daemon=True)
         feeder.start()
 
+        killed_by_timer = threading.Event()
+
+        def _kill_hung() -> None:
+            killed_by_timer.set()
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+        watchdog = threading.Timer(chunk_timeout, _kill_hung)
+        watchdog.daemon = True
+        watchdog.start()
+
         records: list[dict] = []
         seen_urls: set[str] = set()
         deadline = time.monotonic() + chunk_timeout
@@ -265,13 +278,14 @@ def run_batch_chunk(
                         seen_urls.add(norm_url_key(rec["url"]))
                     records.append(rec)
                 if time.monotonic() > deadline:
-                    proc.kill()
+                    _kill_hung()
                     break
-            proc.wait(timeout=max(5, int(deadline - time.monotonic())))
+            proc.wait(timeout=max(5, int(deadline - time.monotonic()) + 5))
         except subprocess.TimeoutExpired:
-            proc.kill()
+            _kill_hung()
             proc.wait(timeout=5)
         finally:
+            watchdog.cancel()
             feeder.join(timeout=5)
 
         stderr_file.seek(0)
@@ -432,7 +446,7 @@ def main() -> int:
     parser.add_argument("--shard", type=parse_shard, default=(1, 1), help="Shard spec like 1/4")
     parser.add_argument("--https-only", action="store_true", help="Filter to https:// URLs only")
     parser.add_argument("-j", "--concurrency", type=parse_int, default=64, help="In-process workers (1..=64)")
-    parser.add_argument("--chunk-size", type=parse_int, default=1000, help="URLs per persistent orvix process")
+    parser.add_argument("--chunk-size", type=parse_int, default=250, help="URLs per persistent orvix process")
     parser.add_argument("--timeout", type=parse_int, default=6, help="Per-URL timeout in seconds")
     parser.add_argument("--out-dir", default="out-web-stress", help="Output directory")
     parser.add_argument("--zip-out", default="", help="Optional ZIP path to bundle results")

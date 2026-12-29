@@ -16,7 +16,7 @@ on:
       chunk_size:
         description: "URLs per persistent orvix --stdin process"
         required: true
-        default: "1000"
+        default: "250"
         type: string
       timeout:
         description: "Per-site timeout in seconds (5-6 recommended for fast sweeps)"
