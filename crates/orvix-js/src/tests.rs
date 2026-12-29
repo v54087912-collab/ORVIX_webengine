@@ -1270,6 +1270,9 @@ fn indexed_db_in_memory_roundtrip() {
           req.onsuccess = (e) => {
             const db = e.target.result;
             const tx = db.transaction("items", "readwrite");
+            if (!(db instanceof IDBDatabase) || !(tx instanceof IDBTransaction)) {
+              throw new Error("IDB instanceof check failed");
+            }
             const store = tx.objectStore("items");
             store.put({ id: 1, name: "alpha" });
             store.put({ id: 2, name: "beta" });

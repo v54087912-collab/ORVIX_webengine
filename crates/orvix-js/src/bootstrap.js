@@ -2800,8 +2800,8 @@
                 const req = new IDBRequest(idx, null);
                 queueMicrotaskFn(() => req._succeed(null));
                 return req;
-            },
-        };
+                },
+            };
         return idx;
     }
 
@@ -2922,7 +2922,7 @@
                 idbDatabases.set(dbName, dbMeta);
             }
             const needsUpgrade = isNew || targetVersion > oldVersion;
-            const db = new IDBEventTarget();
+            const db = new IDBDatabase();
             db.name = dbName;
             db.version = needsUpgrade ? targetVersion : dbMeta.version;
             Object.defineProperty(db, "objectStoreNames", {
@@ -2945,7 +2945,7 @@
             db.close = function () {};
             db.transaction = function (storeNames, mode = "readonly") {
                 const names = Array.isArray(storeNames) ? storeNames.map(String) : [String(storeNames)];
-                const tx = new IDBEventTarget();
+                const tx = new IDBTransaction();
                 tx.db = db;
                 tx.mode = String(mode);
                 tx.error = null;
@@ -2977,7 +2977,7 @@
                 if (needsUpgrade) {
                     dbMeta.version = targetVersion;
                     db.version = targetVersion;
-                    const upTx = new IDBEventTarget();
+                    const upTx = new IDBTransaction();
                     upTx.db = db;
                     upTx.mode = "versionchange";
                     upTx.error = null;
@@ -3022,6 +3022,22 @@
         },
     };
 
+    class IDBFactory {}
+    class IDBDatabase extends IDBEventTarget {}
+    class IDBTransaction extends IDBEventTarget {}
+    class IDBObjectStore {}
+    class IDBIndex {}
+    class IDBCursor {}
+    class IDBCursorWithValue extends IDBCursor {}
+    class IDBVersionChangeEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.oldVersion = init.oldVersion || 0;
+            this.newVersion = init.newVersion === undefined ? null : init.newVersion;
+        }
+    }
+    class DOMStringList {}
+
     // --- Wire global window object ---
     const windowObj = globalThis;
     windowObj.window = windowObj;
@@ -3033,9 +3049,19 @@
     windowObj.localStorage = localStorageObj;
     windowObj.sessionStorage = sessionStorageObj;
     windowObj.indexedDB = indexedDBObj;
+    windowObj.IDBFactory = IDBFactory;
+    windowObj.IDBDatabase = IDBDatabase;
+    windowObj.IDBTransaction = IDBTransaction;
+    windowObj.IDBObjectStore = IDBObjectStore;
+    windowObj.IDBIndex = IDBIndex;
+    windowObj.IDBCursor = IDBCursor;
+    windowObj.IDBCursorWithValue = IDBCursorWithValue;
     windowObj.IDBKeyRange = IDBKeyRange;
     windowObj.IDBRequest = IDBRequest;
     windowObj.IDBOpenDBRequest = IDBOpenDBRequest;
+    windowObj.IDBVersionChangeEvent = IDBVersionChangeEvent;
+    windowObj.DOMStringList = DOMStringList;
+    Object.setPrototypeOf(indexedDBObj, IDBFactory.prototype);
     windowObj.console = consoleObj;
     windowObj.Event = Event;
     windowObj.CustomEvent = CustomEvent;
