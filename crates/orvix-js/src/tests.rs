@@ -1402,3 +1402,61 @@ fn import_meta_url_audio_image_and_fonts() {
     assert!(eq_out.contains(r#""diffAttr":true"#), "{eq_out}");
     assert!(eq_out.contains(r#""cloneEq":true"#), "{eq_out}");
 }
+
+#[test]
+fn import_map_resolves_bare_and_prefix_specifiers() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = thread::spawn(move || {
+        for _ in 0..2 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buf = [0u8; 1024];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let body = if req.contains("/pkg/add.js") {
+                "export const add = (a, b) => a + b;"
+            } else {
+                "export const tag = 'IMPORTMAP_OK';"
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    let mut rt = JsRuntime::new(JsConfig::default()).expect("init js runtime");
+    let mut client = make_client(true);
+    let mut doc = parse_html(
+        r#"<html><head><script type="importmap">
+          {
+            "imports": {
+              "my-tag": "/tag.js",
+              "pkg/": "/pkg/"
+            }
+          }
+        </script></head><body><pre id="out"></pre>
+        <script type="module">
+          import { tag } from "my-tag";
+          import { add } from "pkg/add.js";
+          document.getElementById("out").textContent = tag + ":" + add(20, 22);
+        </script></body></html>"#,
+    );
+    let stats = rt.execute_page_scripts(
+        &mut doc,
+        &mut client,
+        &format!("http://127.0.0.1:{}/index.html", addr.port()),
+    );
+    let _ = handle.join();
+    assert_eq!(stats.scripts_failed, 0, "stats={stats:?}");
+    let out = doc.text_content(doc.get_element_by_id_within(doc.root, "out").unwrap());
+    assert_eq!(out, "IMPORTMAP_OK:42");
+}

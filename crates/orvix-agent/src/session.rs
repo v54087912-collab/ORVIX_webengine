@@ -1764,7 +1764,14 @@ impl BrowserSession {
         if self.js_enabled {
             if has_scripts {
                 let can_escalate = self.js_memory_max_mb > self.js_memory_limit_mb;
-                let orig_doc = if can_escalate { Some(doc.clone()) } else { None };
+                // Skip upfront DOM clone on very large pages at >=64MB soft limit to keep peak RSS low.
+                let orig_doc = if can_escalate
+                    && (self.js_memory_limit_mb < 64 || doc.nodes.len() <= 2000)
+                {
+                    Some(doc.clone())
+                } else {
+                    None
+                };
                 if prev_limit_mb != self.js_memory_limit_mb {
                     self.js = None;
                 }

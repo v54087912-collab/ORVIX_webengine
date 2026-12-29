@@ -1701,11 +1701,26 @@ impl<'a> Layouter<'a> {
     fn layout_img(&mut self, node_id: NodeId, x: i32, avail_w: i32, cursor_y: &mut i32) {
         let computed = self.doc.get(node_id).and_then(|n| n.computed());
         if let Some(image) = self.images.get(node_id) {
+            let eff_css_w = computed.and_then(|c| {
+                if let Some(pct) = c.width_pct {
+                    Some((avail_w.max(1) as f32) * (pct / 100.0))
+                } else {
+                    c.width
+                }
+            });
+            let eff_css_h = computed.and_then(|c| {
+                if c.height_pct.is_some() {
+                    // Let aspect ratio derive height from resolved width when parent height is auto.
+                    None
+                } else {
+                    c.height
+                }
+            });
             let (w, h) = resolve_image_size(
                 parse_dim_attr(self.doc.attr(node_id, "width")),
                 parse_dim_attr(self.doc.attr(node_id, "height")),
-                computed.and_then(|c| c.width),
-                computed.and_then(|c| c.height),
+                eff_css_w,
+                eff_css_h,
                 image.width,
                 image.height,
                 avail_w,

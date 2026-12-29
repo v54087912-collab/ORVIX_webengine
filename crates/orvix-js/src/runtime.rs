@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_void};
 use std::sync::Arc;
@@ -44,6 +45,7 @@ pub struct JsRuntime {
     style_viewport_w: f32,
     styles_dirty: bool,
     dirty_root: Option<NodeId>,
+    import_map: HashMap<String, String>,
 }
 
 impl JsRuntime {
@@ -89,6 +91,7 @@ impl JsRuntime {
                 style_viewport_w: 1024.0,
                 styles_dirty: false,
                 dirty_root: None,
+                import_map: HashMap::new(),
             };
             runtime.init_context()?;
             Ok(runtime)
@@ -131,6 +134,7 @@ impl JsRuntime {
         self.style_sheets.clear();
         self.styles_dirty = false;
         self.dirty_root = None;
+        self.import_map.clear();
         self.init_context()
     }
 
@@ -253,6 +257,7 @@ impl JsRuntime {
                 style_viewport_w: self.style_viewport_w,
                 styles_dirty: &mut self.styles_dirty as *mut bool,
                 dirty_root: &mut self.dirty_root as *mut Option<NodeId>,
+                import_map: &self.import_map as *const HashMap<String, String>,
             },
         )
     }
@@ -408,6 +413,16 @@ impl JsRuntime {
                 continue;
             };
             let type_attr = node.attr("type").unwrap_or("").trim();
+            if type_attr.eq_ignore_ascii_case("importmap") {
+                let mut raw_map = String::new();
+                for &cid in &node.children {
+                    if let Some(NodeKind::Text(t)) = doc.get(cid).map(|n| &n.kind) {
+                        raw_map.push_str(t);
+                    }
+                }
+                parse_import_map_into(&raw_map, &mut self.import_map);
+                continue;
+            }
             let is_module = is_module_script_type(type_attr);
             if !is_module && !is_executable_script_type(type_attr) {
                 continue;
@@ -879,29 +894,36 @@ extern "C" fn module_normalize(
         } else {
             CStr::from_ptr(module_name).to_str().unwrap_or("")
         };
-        let effective_base = if base.contains("://") {
-            strip_url_fragment(base).to_string()
-        } else {
+        let (effective_base, mapped_name) = {
             let ptr = bw_get_context_opaque(ctx) as *mut HostState;
-            if !ptr.is_null() {
+            let eff = if base.contains("://") {
+                strip_url_fragment(base).to_string()
+            } else if !ptr.is_null() {
                 strip_url_fragment(&(*ptr).base_url).to_string()
             } else {
                 String::new()
-            }
+            };
+            let mapped = if !ptr.is_null() && !(*ptr).import_map.is_null() {
+                lookup_import_map(&*(*ptr).import_map, name)
+            } else {
+                None
+            };
+            (eff, mapped)
         };
-        let resolved = if name.starts_with("./")
-            || name.starts_with("../")
-            || name.starts_with('/')
-            || name.contains("://")
-            || name.starts_with('.')
+        let target_name = mapped_name.as_deref().unwrap_or(name);
+        let resolved = if target_name.starts_with("./")
+            || target_name.starts_with("../")
+            || target_name.starts_with('/')
+            || target_name.contains("://")
+            || target_name.starts_with('.')
         {
             if !effective_base.is_empty() {
-                resolve_against_base(&effective_base, name)
+                resolve_against_base(&effective_base, target_name)
             } else {
-                name.to_string()
+                target_name.to_string()
             }
         } else {
-            name.to_string()
+            target_name.to_string()
         };
         let c_res = safe_cstring(&resolved);
         bw_js_strdup(ctx, c_res.as_ptr())
@@ -988,5 +1010,94 @@ extern "C" fn module_loader(
             safe_cstring(name)
         };
         bw_compile_module(ctx, source.as_ptr().cast(), source.len(), c_name.as_ptr())
+    }
+}
+
+fn lookup_import_map(map: &HashMap<String, String>, spec: &str) -> Option<String> {
+    if let Some(exact) = map.get(spec) {
+        return Some(exact.clone());
+    }
+    let mut best_prefix = "";
+    let mut best_target = "";
+    for (k, v) in map {
+        if k.ends_with('/') && spec.starts_with(k.as_str()) && k.len() > best_prefix.len() {
+            best_prefix = k.as_str();
+            best_target = v.as_str();
+        }
+    }
+    if !best_prefix.is_empty() {
+        Some(format!("{}{}", best_target, &spec[best_prefix.len()..]))
+    } else {
+        None
+    }
+}
+
+/// Minimal zero-dependency extractor for `"imports": { "key": "value" }` inside `<script type="importmap">`.
+fn parse_import_map_into(raw: &str, out: &mut HashMap<String, String>) {
+    let bytes = raw.as_bytes();
+    let Some(idx) = raw.find("\"imports\"") else {
+        return;
+    };
+    let mut i = idx + "\"imports\"".len();
+    while i < bytes.len() && bytes[i] != b'{' {
+        i += 1;
+    }
+    if i >= bytes.len() {
+        return;
+    }
+    i += 1;
+
+    fn read_json_str(b: &[u8], p: &mut usize) -> Option<String> {
+        while *p < b.len() && b[*p].is_ascii_whitespace() {
+            *p += 1;
+        }
+        if *p >= b.len() || b[*p] != b'"' {
+            return None;
+        }
+        *p += 1;
+        let mut s = String::new();
+        while *p < b.len() {
+            let ch = b[*p];
+            *p += 1;
+            if ch == b'\\' && *p < b.len() {
+                let esc = b[*p];
+                *p += 1;
+                match esc {
+                    b'"' => s.push('"'),
+                    b'\\' => s.push('\\'),
+                    b'/' => s.push('/'),
+                    b'n' => s.push('\n'),
+                    b'r' => s.push('\r'),
+                    b't' => s.push('\t'),
+                    _ => s.push(esc as char),
+                }
+            } else if ch == b'"' {
+                return Some(s);
+            } else {
+                s.push(ch as char);
+            }
+        }
+        None
+    }
+
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b',') {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'}' {
+            break;
+        }
+        let Some(key) = read_json_str(bytes, &mut i) else {
+            break;
+        };
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b':') {
+            i += 1;
+        }
+        let Some(val) = read_json_str(bytes, &mut i) else {
+            break;
+        };
+        if !key.is_empty() && !val.is_empty() {
+            out.insert(key, val);
+        }
     }
 }

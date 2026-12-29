@@ -376,11 +376,15 @@ pub fn connect(stream: TcpStream, host: &str) -> Result<TlsStream> {
                 )));
             }
             let ssl_err = SSL_get_error(tls.ssl, ret);
+            let detail = match ssl_err {
+                SSL_ERROR_WANT_READ => "TLS handshake timed out (SSL_ERROR_WANT_READ)".to_string(),
+                SSL_ERROR_WANT_WRITE => "TLS handshake timed out (SSL_ERROR_WANT_WRITE)".to_string(),
+                SSL_ERROR_ZERO_RETURN => "peer closed connection during TLS handshake".to_string(),
+                _ => last_openssl_error("SSL_connect"),
+            };
             return Err(NetError::TlsError(format!(
                 "TLS handshake failed for '{}' (ssl_error={}): {}",
-                host,
-                ssl_err,
-                last_openssl_error("SSL_connect")
+                host, ssl_err, detail
             )));
         }
 

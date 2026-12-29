@@ -125,6 +125,7 @@ pub struct HostState {
     pub style_viewport_w: f32,
     pub styles_dirty: *mut bool,
     pub dirty_root: *mut Option<NodeId>,
+    pub import_map: *const std::collections::HashMap<String, String>,
 }
 
 pub struct HostGuard {
