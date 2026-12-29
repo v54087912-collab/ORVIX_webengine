@@ -1831,4 +1831,46 @@ mod tests {
         assert!(parse_args(["update", "--check", "--rollback"]).is_err());
         assert!(parse_args(["update", "extra"]).is_err());
     }
+
+    #[test]
+    fn parses_search_subcommand_and_flags() {
+        let s = parse_args(["search", "rust", "web", "engine"]).unwrap();
+        assert_eq!(s.options.profile, RuntimeProfile::Ai);
+        assert_eq!(s.options.search_limit, 15);
+        assert_eq!(
+            s.mode,
+            Mode::Search {
+                query: "rust web engine".to_string(),
+                format: DumpFormat::Json,
+            }
+        );
+
+        let s2 = parse_args([
+            "search",
+            "rust",
+            "--limit",
+            "25",
+            "--search-url",
+            "https://searx.example/search",
+            "--dump",
+            "markdown",
+        ])
+        .unwrap();
+        assert_eq!(s2.options.search_limit, 25);
+        assert_eq!(
+            s2.options.search_url.as_deref(),
+            Some("https://searx.example/search")
+        );
+        assert_eq!(
+            s2.mode,
+            Mode::Search {
+                query: "rust".to_string(),
+                format: DumpFormat::Markdown,
+            }
+        );
+
+        assert!(parse_args(["search"]).is_err());
+        assert!(parse_args(["search", "rust", "--limit", "0"]).is_err());
+        assert!(parse_args(["search", "rust", "--limit", "51"]).is_err());
+    }
 }

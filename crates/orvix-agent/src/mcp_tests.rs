@@ -533,6 +533,97 @@ fn mcp_stdio_parse_error_is_jsonrpc() {
     assert_eq!(parsed.get("error").unwrap().get_i64("code"), Some(-32700));
 }
 
+#[test]
+fn mcp_search_tool_uses_searxng_and_preserves_page() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        let body = r#"{"results":[{"title":"Alpha","url":"https://alpha.example/","content":"First hit"},{"title":"Beta","url":"https://beta.example/","content":"Second hit"}]}"#;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        stream.write_all(resp.as_bytes()).unwrap();
+    });
+
+    let mut session = BrowserSession::new(SessionConfig::for_profile(RuntimeProfile::Ai));
+    let mut server = McpServer::new_borrowed(&mut session);
+    let _ = initialize(&mut server, MCP_PROTOCOL_VERSION);
+
+    let list_resp = server
+        .handle_message(&rpc(2, "tools/list", None))
+        .expect("tools/list response");
+    let tools = list_resp
+        .get("result")
+        .unwrap()
+        .get("tools")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    assert!(tools.len() >= 19, "expected >=19 tools, got {}", tools.len());
+    assert!(tools.iter().any(|t| t.get_str("name") == Some("search")));
+
+    let nav = call_tool(
+        &mut server,
+        3,
+        "navigate",
+        JsonValue::object(vec![("url", JsonValue::string(data_page("Keep", "<p>stay</p>")))]),
+    );
+    assert_eq!(nav.get("result").unwrap().get_bool("isError"), Some(false));
+
+    let bad = call_tool(
+        &mut server,
+        4,
+        "search",
+        JsonValue::object(vec![("query", JsonValue::string("   "))]),
+    );
+    assert!(bad.get("error").is_some());
+
+    let ok = call_tool(
+        &mut server,
+        5,
+        "search",
+        JsonValue::object(vec![
+            ("query", JsonValue::string("rust")),
+            ("limit", JsonValue::Number(1.0)),
+            (
+                "search_url",
+                JsonValue::string(format!("http://127.0.0.1:{}/search", addr.port())),
+            ),
+        ]),
+    );
+    handle.join().unwrap();
+    assert_eq!(ok.get("result").unwrap().get_bool("isError"), Some(false));
+    let parsed = parse_json(&result_text(&ok)).unwrap();
+    assert_eq!(parsed.get_str("engine"), Some("searxng"));
+    assert_eq!(parsed.get_usize("count"), Some(1));
+    assert_eq!(
+        parsed
+            .get("results")
+            .unwrap()
+            .as_array()
+            .unwrap()[0]
+            .get_str("url"),
+        Some("https://alpha.example/")
+    );
+
+    let ext = call_tool(
+        &mut server,
+        6,
+        "extract_text",
+        JsonValue::object(Vec::<(String, JsonValue)>::new()),
+    );
+    assert!(result_text(&ext).contains("stay"));
+}
+
 fn stringify_line(value: &JsonValue) -> String {
     format!("{}\n", crate::json::stringify(value))
 }

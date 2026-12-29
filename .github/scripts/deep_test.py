@@ -29,6 +29,43 @@ from pathlib import Path
 class QuietHandler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    def do_GET(self):
+        if self.path.startswith("/searx"):
+            payload = json.dumps(
+                {
+                    "query": self.path,
+                    "results": [
+                        {
+                            "title": "Rust Programming Language",
+                            "url": "https://rust-lang.org/",
+                            "content": "Fast and reliable systems language.",
+                        },
+                        {
+                            "title": "The Rust Book",
+                            "url": "https://doc.rust-lang.org/book/",
+                            "content": "Official guide to learning Rust.",
+                        },
+                        {
+                            "title": "Crates Registry",
+                            "url": "https://crates.io/",
+                            "content": "Community packages for Rust.",
+                        },
+                        {
+                            "title": "Fourth Result",
+                            "url": "https://example.org/four",
+                            "content": "Extra item for limit testing.",
+                        },
+                    ],
+                }
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        super().do_GET()
+
     def log_message(self, format, *args):
         pass
 
@@ -320,6 +357,65 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             assert len(tools) >= 19, f"expected >=19 MCP tools, got {len(tools)}"
             return f"{len(tools)} MCP tools listed"
 
+        def chk_search_cli_and_mcp():
+            # 1. CLI JSON search with --search-url and --limit
+            r_json = subprocess.run(
+                [bin_str, "search", "rust", "web", "engine", "--search-url", f"{base}/searx", "--limit", "2"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_json.returncode == 0, r_json.stderr
+            obj = json.loads(r_json.stdout)
+            assert obj["engine"] == "searxng", obj
+            assert obj["query"] == "rust web engine", obj
+            assert obj["count"] == 2 and len(obj["results"]) == 2, obj
+            assert obj["results"][0]["url"] == "https://rust-lang.org/", obj
+            assert obj["results"][1]["title"] == "The Rust Book", obj
+
+            # 2. CLI Markdown & Text formats
+            r_md = subprocess.run(
+                [bin_str, "search", "rust", "--search-url", f"{base}/searx", "--limit", "2", "--dump", "markdown"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_md.returncode == 0, r_md.stderr
+            assert "1. [Rust Programming Language](https://rust-lang.org/)" in r_md.stdout, r_md.stdout
+
+            r_txt = subprocess.run(
+                [bin_str, "search", "rust", "--search-url", f"{base}/searx", "--limit", "2", "--dump", "text"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_txt.returncode == 0, r_txt.stderr
+            assert "Rust Programming Language" in r_txt.stdout and "https://rust-lang.org/" in r_txt.stdout, r_txt.stdout
+
+            # 3. Validation checks
+            assert subprocess.run([bin_str, "search"], capture_output=True, timeout=10).returncode != 0
+            assert subprocess.run([bin_str, "search", "rust", "--limit", "0"], capture_output=True, timeout=10).returncode != 0
+
+            # 4. MCP tool #19 `search` (must preserve loaded page & history)
+            msgs = [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1.0"}}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "navigate", "arguments": {"url": f"{base}/article.html"}}},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "search", "arguments": {"query": "rust", "limit": 3, "search_url": f"{base}/searx"}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "extract_text", "arguments": {}}},
+            ]
+            payload = "\n".join(json.dumps(m) for m in msgs) + "\n"
+            r_mcp = subprocess.run([bin_str, "mcp"], input=payload, capture_output=True, text=True, timeout=20)
+            assert r_mcp.returncode == 0, r_mcp.stderr
+            replies = [json.loads(line) for line in r_mcp.stdout.strip().splitlines() if line.strip()]
+            search_rep = next(x for x in replies if x.get("id") == 3)["result"]
+            assert search_rep["isError"] is False, search_rep
+            s_obj = json.loads(search_rep["content"][0]["text"])
+            assert s_obj["engine"] == "searxng" and s_obj["count"] == 3, s_obj
+            ext_rep = next(x for x in replies if x.get("id") == 4)["result"]
+            assert "Deep Test Heading" in ext_rep["content"][0]["text"], ext_rep
+            return "CLI (json/md/text/validation) + MCP search tool OK"
+
         def chk_rss_stats():
             r = subprocess.run(
                 [bin_str, "--profile", "ai", "--headless", "--dump", "text", "--stats", f"{base}/article.html"],
@@ -505,6 +601,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             (f"{label}: privacy HTTPS-only guard", chk_privacy_block),
             (f"{label}: PNG screenshot 800x480", chk_screenshot),
             (f"{label}: MCP stdio (19 tools)", chk_mcp),
+            (f"{label}: search CLI + MCP tool (SearXNG mock)", chk_search_cli_and_mcp),
             (f"{label}: RSS memory stats", chk_rss_stats),
         ]:
             results.append(run_check(name, fn))
