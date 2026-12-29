@@ -5,6 +5,10 @@ on:
     branches:
       - main
       - master
+    paths-ignore:
+      - "site/**"
+      - "docs/**"
+      - "*.md"
     tags:
       - "v*"
   workflow_dispatch:
@@ -439,6 +443,10 @@ jobs:
           ANDROID_RES: ${{ needs.android.result }}
           WINDOWS_RES: ${{ needs.windows.result }}
         run: |
+          if [ "$LINUX_RES" = "cancelled" ] || [ "$ANDROID_RES" = "cancelled" ] || [ "$WINDOWS_RES" = "cancelled" ]; then
+            echo "Superseded/cancelled run ($LINUX_RES/$ANDROID_RES/$WINDOWS_RES) — skipping Telegram alert."
+            exit 0
+          fi
           if [ "$LINUX_RES" = "success" ] && [ "$ANDROID_RES" = "success" ] && [ "$WINDOWS_RES" = "success" ]; then
             STATUS=success
           else
