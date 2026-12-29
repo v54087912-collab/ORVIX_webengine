@@ -1254,3 +1254,41 @@ fn text_encoder_decoder_abort_controller_clone_and_canvas() {
     assert!(out.contains(r#""iframeSafe":true"#), "{out}");
     assert!(out.contains(r#""domExc":"AbortError""#), "{out}");
 }
+
+#[test]
+fn indexed_db_in_memory_roundtrip() {
+    let mut rt = JsRuntime::new(JsConfig::default()).expect("init js runtime");
+    let mut client = make_client(true);
+    let mut doc = parse_html(
+        r#"<html><body><pre id="out"></pre><script>
+          const req = indexedDB.open("tg_test", 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            const store = db.createObjectStore("items", { keyPath: "id" });
+            store.createIndex("by_name", "name", { unique: false });
+          };
+          req.onsuccess = (e) => {
+            const db = e.target.result;
+            const tx = db.transaction("items", "readwrite");
+            const store = tx.objectStore("items");
+            store.put({ id: 1, name: "alpha" });
+            store.put({ id: 2, name: "beta" });
+            store.get(2).onsuccess = (ev) => {
+              const item = ev.target.result;
+              store.getAll(IDBKeyRange.lowerBound(1)).onsuccess = (ev2) => {
+                document.getElementById("out").textContent = JSON.stringify({
+                  got: item && item.name,
+                  count: ev2.target.result.length,
+                });
+              };
+            };
+          };
+        </script></body></html>"#,
+    );
+    let stats = rt.execute_page_scripts(&mut doc, &mut client, "https://example.org/");
+    rt.flush_timers(&mut doc, &mut client, "https://example.org/", 100);
+    assert_eq!(stats.scripts_failed, 0, "stats={stats:?}");
+    let out = doc.text_content(doc.get_element_by_id_within(doc.root, "out").unwrap());
+    assert!(out.contains(r#""got":"beta""#), "{out}");
+    assert!(out.contains(r#""count":2"#), "{out}");
+}

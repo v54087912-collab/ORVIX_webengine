@@ -2619,6 +2619,409 @@
         return out;
     }
 
+    // --- In-memory IndexedDB (Dexie/localforage/idb compatible, strictly zero-disk) ---
+    function idbCmp(a, b) {
+        if (a === b) return 0;
+        if (a === undefined) return -1;
+        if (b === undefined) return 1;
+        if (a === null) return -1;
+        if (b === null) return 1;
+        const ta = typeof a;
+        const tb = typeof b;
+        if (ta === tb && (ta === "number" || ta === "string")) return a < b ? -1 : 1;
+        if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime() ? 0 : (a.getTime() < b.getTime() ? -1 : 1);
+        const sa = String(a);
+        const sb = String(b);
+        return sa === sb ? 0 : (sa < sb ? -1 : 1);
+    }
+
+    function makeDOMStringList(items) {
+        const arr = items.slice();
+        arr.contains = function (v) { return arr.indexOf(String(v)) !== -1; };
+        arr.item = function (i) { return i >= 0 && i < arr.length ? arr[i] : null; };
+        return arr;
+    }
+
+    class IDBKeyRange {
+        constructor(lower, upper, lowerOpen, upperOpen) {
+            this.lower = lower;
+            this.upper = upper;
+            this.lowerOpen = !!lowerOpen;
+            this.upperOpen = !!upperOpen;
+        }
+        includes(key) {
+            if (this.lower !== undefined) {
+                const c = idbCmp(key, this.lower);
+                if (this.lowerOpen ? c <= 0 : c < 0) return false;
+            }
+            if (this.upper !== undefined) {
+                const c = idbCmp(key, this.upper);
+                if (this.upperOpen ? c >= 0 : c > 0) return false;
+            }
+            return true;
+        }
+        static only(v) { return new IDBKeyRange(v, v, false, false); }
+        static lowerBound(lower, open = false) { return new IDBKeyRange(lower, undefined, !!open, true); }
+        static upperBound(upper, open = false) { return new IDBKeyRange(undefined, upper, true, !!open); }
+        static bound(lower, upper, lowerOpen = false, upperOpen = false) {
+            return new IDBKeyRange(lower, upper, !!lowerOpen, !!upperOpen);
+        }
+    }
+
+    class IDBEventTarget {
+        constructor() { this._idbListeners = new Map(); }
+        addEventListener(type, fn) {
+            if (typeof fn !== "function") return;
+            const k = String(type);
+            if (!this._idbListeners.has(k)) this._idbListeners.set(k, []);
+            this._idbListeners.get(k).push(fn);
+        }
+        removeEventListener(type, fn) {
+            const k = String(type);
+            const list = this._idbListeners.get(k);
+            if (!list) return;
+            this._idbListeners.set(k, list.filter((f) => f !== fn));
+        }
+        dispatchEvent(ev) {
+            const type = ev && ev.type ? String(ev.type) : "";
+            const prop = this["on" + type];
+            if (typeof prop === "function") {
+                try { prop.call(this, ev); } catch (e) { console.error(String(e)); }
+            }
+            const list = (this._idbListeners.get(type) || []).slice();
+            for (let i = 0; i < list.length; i++) {
+                try { list[i].call(this, ev); } catch (e) { console.error(String(e)); }
+            }
+            return true;
+        }
+    }
+
+    class IDBRequest extends IDBEventTarget {
+        constructor(source, transaction) {
+            super();
+            this.source = source || null;
+            this.transaction = transaction || null;
+            this.result = undefined;
+            this.error = null;
+            this.readyState = "pending";
+            this.onsuccess = null;
+            this.onerror = null;
+        }
+        _succeed(val) {
+            this.result = val;
+            this.readyState = "done";
+            const ev = new Event("success");
+            ev.target = this;
+            ev.currentTarget = this;
+            this.dispatchEvent(ev);
+        }
+    }
+
+    class IDBOpenDBRequest extends IDBRequest {
+        constructor() {
+            super(null, null);
+            this.onupgradeneeded = null;
+            this.onblocked = null;
+        }
+    }
+
+    function idbKeyFromValue(val, keyPath) {
+        if (!keyPath) return undefined;
+        if (Array.isArray(keyPath)) return keyPath.map((kp) => idbKeyFromValue(val, kp));
+        const parts = String(keyPath).split(".");
+        let cur = val;
+        for (let i = 0; i < parts.length; i++) {
+            if (cur === null || cur === undefined) return undefined;
+            cur = cur[parts[i]];
+        }
+        return cur;
+    }
+
+    function idbMatchEntries(storeData, query) {
+        const entries = Array.from(storeData.entries());
+        entries.sort((a, b) => idbCmp(a[0], b[0]));
+        if (query === undefined || query === null) return entries;
+        if (query instanceof IDBKeyRange) return entries.filter((e) => query.includes(e[0]));
+        return entries.filter((e) => idbCmp(e[0], query) === 0);
+    }
+
+    function idbMakeIndex(storeData, name, keyPath, opts) {
+        const idx = {
+            name,
+            keyPath,
+            unique: !!(opts && opts.unique),
+            multiEntry: !!(opts && opts.multiEntry),
+            get(query) {
+                const req = new IDBRequest(idx, null);
+                const match = idbMatchEntries(storeData, undefined).find((e) => {
+                    const k = idbKeyFromValue(e[1], keyPath);
+                    return query instanceof IDBKeyRange ? query.includes(k) : idbCmp(k, query) === 0;
+                });
+                queueMicrotaskFn(() => req._succeed(match ? structuredCloneFn(match[1]) : undefined));
+                return req;
+            },
+            getAll(query, count) {
+                const req = new IDBRequest(idx, null);
+                let vals = idbMatchEntries(storeData, undefined)
+                    .filter((e) => {
+                        if (query === undefined || query === null) return true;
+                        const k = idbKeyFromValue(e[1], keyPath);
+                        return query instanceof IDBKeyRange ? query.includes(k) : idbCmp(k, query) === 0;
+                    })
+                    .map((e) => structuredCloneFn(e[1]));
+                if (typeof count === "number" && count >= 0) vals = vals.slice(0, count);
+                queueMicrotaskFn(() => req._succeed(vals));
+                return req;
+            },
+            getAllKeys(query, count) {
+                const req = new IDBRequest(idx, null);
+                let keys = idbMatchEntries(storeData, undefined)
+                    .filter((e) => {
+                        if (query === undefined || query === null) return true;
+                        const k = idbKeyFromValue(e[1], keyPath);
+                        return query instanceof IDBKeyRange ? query.includes(k) : idbCmp(k, query) === 0;
+                    })
+                    .map((e) => e[0]);
+                if (typeof count === "number" && count >= 0) keys = keys.slice(0, count);
+                queueMicrotaskFn(() => req._succeed(keys));
+                return req;
+            },
+            count(query) {
+                const req = new IDBRequest(idx, null);
+                const n = idbMatchEntries(storeData, undefined).filter((e) => {
+                    if (query === undefined || query === null) return true;
+                    const k = idbKeyFromValue(e[1], keyPath);
+                    return query instanceof IDBKeyRange ? query.includes(k) : idbCmp(k, query) === 0;
+                }).length;
+                queueMicrotaskFn(() => req._succeed(n));
+                return req;
+            },
+            openCursor() {
+                const req = new IDBRequest(idx, null);
+                queueMicrotaskFn(() => req._succeed(null));
+                return req;
+            },
+        };
+        return idx;
+    }
+
+    function idbMakeObjectStore(meta, tx) {
+        const store = {
+            name: meta.name,
+            keyPath: meta.keyPath,
+            autoIncrement: !!meta.autoIncrement,
+            transaction: tx || null,
+            get indexNames() { return makeDOMStringList(Array.from(meta.indexes.keys())); },
+            createIndex(name, keyPath, opts) {
+                const idx = idbMakeIndex(meta.data, String(name), keyPath, opts);
+                meta.indexes.set(String(name), idx);
+                return idx;
+            },
+            deleteIndex(name) { meta.indexes.delete(String(name)); },
+            index(name) {
+                const idx = meta.indexes.get(String(name));
+                if (!idx) throw new DOMException("Index not found: " + name, "NotFoundError");
+                return idx;
+            },
+            put(value, key) {
+                const req = new IDBRequest(store, tx);
+                let k = key;
+                if (k === undefined && meta.keyPath) k = idbKeyFromValue(value, meta.keyPath);
+                if (k === undefined && meta.autoIncrement) k = ++meta.nextKey;
+                if (k === undefined) k = String(++meta.nextKey);
+                if (typeof k === "number" && k >= meta.nextKey) meta.nextKey = k;
+                meta.data.set(k, structuredCloneFn(value));
+                queueMicrotaskFn(() => req._succeed(k));
+                return req;
+            },
+            add(value, key) { return store.put(value, key); },
+            get(query) {
+                const req = new IDBRequest(store, tx);
+                const matches = idbMatchEntries(meta.data, query);
+                const out = matches.length > 0 ? structuredCloneFn(matches[0][1]) : undefined;
+                queueMicrotaskFn(() => req._succeed(out));
+                return req;
+            },
+            getKey(query) {
+                const req = new IDBRequest(store, tx);
+                const matches = idbMatchEntries(meta.data, query);
+                queueMicrotaskFn(() => req._succeed(matches.length > 0 ? matches[0][0] : undefined));
+                return req;
+            },
+            getAll(query, count) {
+                const req = new IDBRequest(store, tx);
+                let vals = idbMatchEntries(meta.data, query).map((e) => structuredCloneFn(e[1]));
+                if (typeof count === "number" && count >= 0) vals = vals.slice(0, count);
+                queueMicrotaskFn(() => req._succeed(vals));
+                return req;
+            },
+            getAllKeys(query, count) {
+                const req = new IDBRequest(store, tx);
+                let keys = idbMatchEntries(meta.data, query).map((e) => e[0]);
+                if (typeof count === "number" && count >= 0) keys = keys.slice(0, count);
+                queueMicrotaskFn(() => req._succeed(keys));
+                return req;
+            },
+            count(query) {
+                const req = new IDBRequest(store, tx);
+                const n = idbMatchEntries(meta.data, query).length;
+                queueMicrotaskFn(() => req._succeed(n));
+                return req;
+            },
+            delete(query) {
+                const req = new IDBRequest(store, tx);
+                const matches = idbMatchEntries(meta.data, query);
+                for (let i = 0; i < matches.length; i++) meta.data.delete(matches[i][0]);
+                queueMicrotaskFn(() => req._succeed(undefined));
+                return req;
+            },
+            clear() {
+                const req = new IDBRequest(store, tx);
+                meta.data.clear();
+                queueMicrotaskFn(() => req._succeed(undefined));
+                return req;
+            },
+            openCursor(query) {
+                const req = new IDBRequest(store, tx);
+                const entries = idbMatchEntries(meta.data, query);
+                let pos = 0;
+                function emit() {
+                    if (pos >= entries.length) {
+                        req._succeed(null);
+                        return;
+                    }
+                    const [k, v] = entries[pos];
+                    req._succeed({
+                        key: k,
+                        primaryKey: k,
+                        value: structuredCloneFn(v),
+                        continue() { pos++; queueMicrotaskFn(emit); },
+                        advance(n) { pos += Math.max(1, n | 0); queueMicrotaskFn(emit); },
+                    });
+                }
+                queueMicrotaskFn(emit);
+                return req;
+            },
+            openKeyCursor(query) { return store.openCursor(query); },
+        };
+        return store;
+    }
+
+    const idbDatabases = new Map();
+    const indexedDBObj = {
+        cmp: idbCmp,
+        open(name, version) {
+            const dbName = String(name);
+            const req = new IDBOpenDBRequest();
+            let dbMeta = idbDatabases.get(dbName);
+            const isNew = !dbMeta;
+            const oldVersion = dbMeta ? dbMeta.version : 0;
+            const targetVersion = version !== undefined ? Number(version) : (dbMeta ? dbMeta.version : 1);
+            if (!dbMeta) {
+                dbMeta = { name: dbName, version: targetVersion, stores: new Map() };
+                idbDatabases.set(dbName, dbMeta);
+            }
+            const needsUpgrade = isNew || targetVersion > oldVersion;
+            const db = new IDBEventTarget();
+            db.name = dbName;
+            db.version = needsUpgrade ? targetVersion : dbMeta.version;
+            Object.defineProperty(db, "objectStoreNames", {
+                get() { return makeDOMStringList(Array.from(dbMeta.stores.keys())); },
+            });
+            db.createObjectStore = function (storeName, opts) {
+                const sName = String(storeName);
+                const meta = {
+                    name: sName,
+                    keyPath: opts && opts.keyPath !== undefined ? opts.keyPath : null,
+                    autoIncrement: !!(opts && opts.autoIncrement),
+                    nextKey: 0,
+                    data: new Map(),
+                    indexes: new Map(),
+                };
+                dbMeta.stores.set(sName, meta);
+                return idbMakeObjectStore(meta, null);
+            };
+            db.deleteObjectStore = function (storeName) { dbMeta.stores.delete(String(storeName)); };
+            db.close = function () {};
+            db.transaction = function (storeNames, mode = "readonly") {
+                const names = Array.isArray(storeNames) ? storeNames.map(String) : [String(storeNames)];
+                const tx = new IDBEventTarget();
+                tx.db = db;
+                tx.mode = String(mode);
+                tx.error = null;
+                tx.objectStoreNames = makeDOMStringList(names);
+                tx.oncomplete = null;
+                tx.onerror = null;
+                tx.onabort = null;
+                tx.objectStore = function (sName) {
+                    const meta = dbMeta.stores.get(String(sName));
+                    if (!meta) throw new DOMException("Object store not found: " + sName, "NotFoundError");
+                    return idbMakeObjectStore(meta, tx);
+                };
+                tx.abort = function () {
+                    const ev = new Event("abort");
+                    ev.target = tx;
+                    tx.dispatchEvent(ev);
+                };
+                tx.commit = function () {};
+                queueMicrotaskFn(() => {
+                    queueMicrotaskFn(() => {
+                        const ev = new Event("complete");
+                        ev.target = tx;
+                        tx.dispatchEvent(ev);
+                    });
+                });
+                return tx;
+            };
+            queueMicrotaskFn(() => {
+                if (needsUpgrade) {
+                    dbMeta.version = targetVersion;
+                    db.version = targetVersion;
+                    const upTx = new IDBEventTarget();
+                    upTx.db = db;
+                    upTx.mode = "versionchange";
+                    upTx.error = null;
+                    Object.defineProperty(upTx, "objectStoreNames", {
+                        get() { return makeDOMStringList(Array.from(dbMeta.stores.keys())); },
+                    });
+                    upTx.oncomplete = null;
+                    upTx.onerror = null;
+                    upTx.onabort = null;
+                    upTx.objectStore = function (sName) {
+                        const meta = dbMeta.stores.get(String(sName));
+                        if (!meta) throw new DOMException("Object store not found: " + sName, "NotFoundError");
+                        return idbMakeObjectStore(meta, upTx);
+                    };
+                    upTx.abort = function () {};
+                    upTx.commit = function () {};
+                    req.transaction = upTx;
+                    const upEv = new Event("upgradeneeded");
+                    upEv.oldVersion = oldVersion;
+                    upEv.newVersion = targetVersion;
+                    upEv.target = req;
+                    req.result = db;
+                    req.readyState = "done";
+                    req.dispatchEvent(upEv);
+                    req.transaction = null;
+                }
+                req._succeed(db);
+            });
+            return req;
+        },
+        deleteDatabase(name) {
+            const dbName = String(name);
+            const existed = idbDatabases.delete(dbName);
+            const req = new IDBOpenDBRequest();
+            queueMicrotaskFn(() => req._succeed(existed ? undefined : undefined));
+            return req;
+        },
+        databases() {
+            return Promise.resolve(
+                Array.from(idbDatabases.values()).map((d) => ({ name: d.name, version: d.version }))
+            );
+        },
+    };
+
     // --- Wire global window object ---
     const windowObj = globalThis;
     windowObj.window = windowObj;
@@ -2629,6 +3032,10 @@
     windowObj.history = historyObj;
     windowObj.localStorage = localStorageObj;
     windowObj.sessionStorage = sessionStorageObj;
+    windowObj.indexedDB = indexedDBObj;
+    windowObj.IDBKeyRange = IDBKeyRange;
+    windowObj.IDBRequest = IDBRequest;
+    windowObj.IDBOpenDBRequest = IDBOpenDBRequest;
     windowObj.console = consoleObj;
     windowObj.Event = Event;
     windowObj.CustomEvent = CustomEvent;
