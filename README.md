@@ -31,7 +31,7 @@
 - **2.92 MiB binary (~1.4 MB zipped).** Links only system libraries (`OpenSSL`, `zlib`, `brotli`). Zero crates.io dependencies.
 - **5.6 MB RSS &amp; 2,897 pages/sec.** AI mode (`--profile ai`) skips external CSS and full CSS cascade while respecting inline `display: none` — cutting Wikipedia/GitHub RAM by **10–14&times;**.
 - **AI-ready out of the box.** One-line `get`, `data`, `crawl`, `sitemap`, `shot`, zero-JS JSON-LD/`__NEXT_DATA__` extraction, RAG `--chunk`ing, `--max-tokens` budgets, `--selector` DOM fast path, `--js-auto` adaptive SPA hydration, and streaming flat-RAM JSONL.
-- **Built-in 19-tool MCP server.** Ready for Claude Code, Cursor, and Codex (`orvix mcp`).
+- **Built-in 20-tool MCP server.** Smart `navigate` (`wait_for_selector`, `content_ready`, JS error diagnostics & `fallback_data`), `extract_data`, blank-page screenshot detection, and per-call JS limits — ready for Claude Code, Cursor, and Codex (`orvix mcp`).
 - **Prebuilt for 3 platforms.** Linux `x86_64` (default + visual), Windows `x86_64` (portable DLL bundle tested without MSYS2), and Android `AArch64` (`ELF64 PIE`, slim static OpenSSL 3.4).
 
 ## Verified CI Performance
@@ -75,7 +75,7 @@ cat urls.txt | orvix --profile ai --dump jsonl --stdin --dedup -j 8 --progress
 orvix shot https://example.org out.png --viewport 1280x720
 ```
 
-## MCP Server (19 Tools)
+## MCP Server (20 Tools)
 
 ```bash
 claude mcp add orvix -- /absolute/path/to/orvix mcp
@@ -92,7 +92,9 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
 }
 ```
 
-Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`, `search`.
+Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `extract_data`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`, `search`.
+
+`navigate` supports `wait_for_selector`, `wait_for_text`, `wait_until` (`load` | `timers_idle` | `content_ready`), `wait_timeout_ms`, and per-call `js_mem_mb` / `js_mem_max_mb` / `js_timeout_ms` overrides (default `64 MB` soft cap with auto-escalation to `256 MB` on desktop / `128 MB` on Android, `8000 ms` timeout). Failed or blank navigations return `rendered: false`, `js_error`, `warnings`, and zero-JS `fallback_data`. `screenshot` reports `is_blank` when the rendered page is nearly uniform.
 
 ## Build from Source
 
@@ -112,7 +114,7 @@ cargo test --workspace
 | Crate | Purpose | External deps |
 |---|---|---|
 | `orvix-cli` | `orvix` binary: CLI, short commands, parallel crawler, sitemap, TUI, X11 `--gui`, `orvix mcp` | `std` only |
-| `orvix-agent` | JSON parser/serializer, `BrowserSession`, JSON-RPC loop, loopback HTTP API, 19-tool MCP server | `std` only |
+| `orvix-agent` | JSON parser/serializer, `BrowserSession`, JSON-RPC loop, loopback HTTP API, 20-tool MCP server | `std` only |
 | `orvix-net` | HTTP/1.1 keep-alive + strict OpenSSL TLS, gzip/deflate/brotli, cookies, tracker blocking, `file://` (POSIX + Windows) | `std` + OpenSSL/zlib/brotli |
 | `orvix-dom` | Arena DOM, HTML parser, CSS cascade, selectors, XML sitemap, zero-JS structured extraction, RAG chunking | `std` only |
 | `orvix-layout` | Block/inline/flex/grid/table layout, inline SVG, bitmap font, PNG encoder, optional FreeType visual mode | `std` (+ FreeType in visual) |

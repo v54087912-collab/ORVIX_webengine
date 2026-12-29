@@ -23,9 +23,9 @@ pub struct JsConfig {
 impl Default for JsConfig {
     fn default() -> Self {
         Self {
-            memory_limit_bytes: 16 * 1024 * 1024, // 16 MiB
+            memory_limit_bytes: 64 * 1024 * 1024, // 64 MiB
             stack_limit_bytes: 512 * 1024,        // 512 KiB
-            timeout_ms: 2000,
+            timeout_ms: 8000,
             max_scripts: 64,
             max_script_bytes: 2 * 1024 * 1024, // 2 MiB
             max_timers: 128,

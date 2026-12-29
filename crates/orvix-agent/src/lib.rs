@@ -13,8 +13,9 @@ pub use protocol::{
     run_http_server_with_options, run_stdio_loop, MAX_HTTP_BODY_BYTES,
 };
 pub use session::{
-    read_rss_kb, AgentError, BrowserSession, CachedStylesheet, HistoryEntry, SessionConfig,
-    SessionStats, SharedStylesheetCache,
+    is_blank_framebuffer, read_rss_kb, AgentError, BrowserSession, CachedStylesheet, HistoryEntry,
+    SessionConfig, SessionStats, SharedStylesheetCache, DEFAULT_JS_MEM_MAX_MB, DEFAULT_JS_MEM_MB,
+    DEFAULT_JS_TIMEOUT_MS,
 };
 pub use orvix_dom::SearchResult;
 pub use orvix_net::{RuntimeProfile, SharedConnPool, SharedDnsCache};

@@ -90,21 +90,102 @@ pub fn handle_request(session: &mut BrowserSession, req: &JsonValue) -> JsonValu
 
     let outcome: Result<JsonValue, AgentError> = match method {
         "navigate" => match params.get_str("url") {
-            Some(url) => match session.navigate(url) {
-                Ok(snap) => {
-                    let url_s = snap.url.clone();
-                    let title = snap.title.clone();
-                    let elem_count = snap.elements.len();
-                    Ok(JsonValue::object(vec![
-                        ("url", JsonValue::string(url_s)),
-                        ("title", JsonValue::string(title)),
-                        ("status", JsonValue::Number(session.current_status as f64)),
-                        ("is_tls", JsonValue::Bool(session.is_tls)),
-                        ("elements_count", JsonValue::Number(elem_count as f64)),
-                    ]))
+            Some(url) => {
+                let js_mem_mb = params.get_usize("js_mem_mb").filter(|&v| v > 0);
+                let js_mem_max_mb = params.get_usize("js_mem_max_mb").filter(|&v| v > 0);
+                let js_timeout_ms = params.get_u64("js_timeout_ms").filter(|&v| v > 0);
+                let wait_for_selector = params
+                    .get_str("wait_for_selector")
+                    .filter(|s| !s.trim().is_empty());
+                let wait_for_text = params
+                    .get_str("wait_for_text")
+                    .filter(|s| !s.is_empty());
+                let wait_until = params.get_str("wait_until").unwrap_or("load");
+                let wait_timeout_ms = params
+                    .get_u64("wait_timeout_ms")
+                    .filter(|&v| v > 0)
+                    .unwrap_or_else(|| js_timeout_ms.unwrap_or_else(|| session.configured_js_timeout_ms()));
+
+                let has_override =
+                    js_mem_mb.is_some() || js_mem_max_mb.is_some() || js_timeout_ms.is_some();
+                let nav_res = if has_override {
+                    session.navigate_with_overrides(url, js_mem_mb, js_mem_max_mb, js_timeout_ms)
+                } else {
+                    session.navigate(url)
+                };
+
+                match nav_res {
+                    Ok(_) => {
+                        let (wait_satisfied, waited_ms) = session.wait_for_condition(
+                            wait_until,
+                            wait_for_selector,
+                            wait_for_text,
+                            wait_timeout_ms,
+                        );
+                        let (url_s, title, elem_count) = match session.snapshot.as_ref() {
+                            Some(snap) => (
+                                snap.url.clone(),
+                                snap.title.clone(),
+                                snap.elements.len(),
+                            ),
+                            None => (session.current_url.clone(), String::new(), 0),
+                        };
+                        let (rendered, mut warnings, js_error) = session.navigation_warnings();
+                        if !wait_satisfied {
+                            warnings.push("wait_condition_timeout".to_string());
+                        }
+                        let stats = session.stats();
+                        let mut fields = vec![
+                            ("url", JsonValue::string(url_s)),
+                            ("title", JsonValue::string(title)),
+                            ("status", JsonValue::Number(session.current_status as f64)),
+                            ("is_tls", JsonValue::Bool(session.is_tls)),
+                            ("elements_count", JsonValue::Number(elem_count as f64)),
+                            ("rendered", JsonValue::Bool(rendered)),
+                            ("wait_satisfied", JsonValue::Bool(wait_satisfied)),
+                            ("waited_ms", JsonValue::Number(waited_ms as f64)),
+                            (
+                                "js_scripts_run",
+                                JsonValue::Number(stats.js_scripts_run as f64),
+                            ),
+                            (
+                                "js_scripts_failed",
+                                JsonValue::Number(stats.js_scripts_failed as f64),
+                            ),
+                            (
+                                "js_memory_used_bytes",
+                                JsonValue::Number(stats.js_memory_used_bytes as f64),
+                            ),
+                            (
+                                "js_memory_limit_mb",
+                                JsonValue::Number(stats.js_memory_limit_mb as f64),
+                            ),
+                            (
+                                "js_memory_escalated",
+                                JsonValue::Bool(stats.js_memory_escalated),
+                            ),
+                            (
+                                "js_error",
+                                js_error
+                                    .as_deref()
+                                    .map(JsonValue::string)
+                                    .unwrap_or(JsonValue::Null),
+                            ),
+                            (
+                                "warnings",
+                                JsonValue::Array(
+                                    warnings.into_iter().map(JsonValue::string).collect(),
+                                ),
+                            ),
+                        ];
+                        if !rendered {
+                            fields.push(("fallback_data", session.structured_data_json()));
+                        }
+                        Ok(JsonValue::object(fields))
+                    }
+                    Err(e) => Err(e),
                 }
-                Err(e) => Err(e),
-            },
+            }
             None => Err(AgentError::InvalidInput("missing 'url' parameter".into())),
         },
         "back" => match session.back() {
@@ -245,6 +326,44 @@ pub fn handle_request(session: &mut BrowserSession, req: &JsonValue) -> JsonValu
                     ("text", JsonValue::string(session.text())),
                 ]))
             }
+        }
+        "extract_data" => {
+            let Some(snap) = session.snapshot.as_ref() else {
+                return make_err(id, "no_document", "no document loaded");
+            };
+            let mut markdown = snap.markdown.clone();
+            if let Some(max_chars) = params.get_usize("max_chars").filter(|&n| n > 0) {
+                markdown = truncate_to_chars(&markdown, max_chars);
+            }
+            let (rendered, warnings, js_error) = session.navigation_warnings();
+            let mut fields = vec![
+                ("url", JsonValue::string(&session.current_url)),
+                ("title", JsonValue::string(&snap.title)),
+                ("status", JsonValue::Number(session.current_status as f64)),
+                ("rendered", JsonValue::Bool(rendered)),
+                ("meta", session.structured_data_json()),
+                ("markdown", JsonValue::string(&markdown)),
+                ("links", session.links_json()),
+                (
+                    "js_error",
+                    js_error
+                        .as_deref()
+                        .map(JsonValue::string)
+                        .unwrap_or(JsonValue::Null),
+                ),
+                (
+                    "warnings",
+                    JsonValue::Array(warnings.into_iter().map(JsonValue::string).collect()),
+                ),
+            ];
+            if let Some(chunk_size) = params.get_usize("chunk").filter(|&n| n > 0) {
+                let chunks = chunk_markdown(&markdown, chunk_size)
+                    .into_iter()
+                    .map(JsonValue::string)
+                    .collect();
+                fields.push(("chunks", JsonValue::Array(chunks)));
+            }
+            Ok(JsonValue::object(fields))
         }
         "set_viewport" => {
             let width = params.get_u64("width").and_then(|v| u32::try_from(v).ok());

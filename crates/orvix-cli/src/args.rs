@@ -8,8 +8,9 @@ pub const DEFAULT_VIEWPORT_W: u32 = 1024;
 pub const DEFAULT_VIEWPORT_H: u32 = 768;
 pub const DEFAULT_TIMEOUT_SECS: u64 = 15;
 pub const DEFAULT_MAX_BYTES: usize = 8 * 1024 * 1024;
-pub const DEFAULT_JS_MEM_MB: usize = 16;
-pub const DEFAULT_JS_TIMEOUT_MS: u64 = 2000;
+pub const DEFAULT_JS_MEM_MB: usize = 64;
+pub const DEFAULT_JS_MEM_MAX_MB: usize = if cfg!(target_os = "android") { 128 } else { 256 };
+pub const DEFAULT_JS_TIMEOUT_MS: u64 = 8000;
 pub const MAX_VIEWPORT_DIM: u32 = 8192;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +113,7 @@ pub struct Options {
     pub enable_js: bool,
     pub js_auto: bool,
     pub js_mem_mb: usize,
+    pub js_mem_max_mb: usize,
     pub js_timeout_ms: u64,
     pub jobs: usize,
     pub screenshot_chrome: bool,
@@ -166,6 +168,7 @@ impl Options {
             enable_js: profile.default_enable_js(),
             js_auto: false,
             js_mem_mb: DEFAULT_JS_MEM_MB,
+            js_mem_max_mb: DEFAULT_JS_MEM_MAX_MB,
             js_timeout_ms: DEFAULT_JS_TIMEOUT_MS,
             jobs: 1,
             screenshot_chrome: false,
@@ -596,6 +599,19 @@ where
                 opts.js_mem_mb = mb;
                 i += 1;
             }
+            "--js-mem-max" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--js-mem-max requires a memory ceiling in MB".to_string())?;
+                let mb: usize = val
+                    .parse()
+                    .map_err(|_| format!("invalid --js-mem-max value '{}'", val))?;
+                if mb == 0 {
+                    return Err("--js-mem-max must be at least 1 MB".to_string());
+                }
+                opts.js_mem_max_mb = mb;
+                i += 1;
+            }
             "--js-timeout" => {
                 let val = args
                     .get(i + 1)
@@ -656,6 +672,15 @@ where
                                 return Err("--js-mem must be at least 1 MB".to_string());
                             }
                             opts.js_mem_mb = mb;
+                        }
+                        "--js-mem-max" => {
+                            let mb: usize = v
+                                .parse()
+                                .map_err(|_| format!("invalid --js-mem-max value '{}'", v))?;
+                            if mb == 0 {
+                                return Err("--js-mem-max must be at least 1 MB".to_string());
+                            }
+                            opts.js_mem_max_mb = mb;
                         }
                         "--js-timeout" => {
                             let ms: u64 = v
@@ -1150,8 +1175,9 @@ PROFILE & PRIVACY OPTIONS:
   --js                     Enable sandboxed QuickJS-ng engine (compat default: ON)
   --js-auto                Zero-JS first; retry with QuickJS only on detected SPA shells
   --no-js                  Disable JavaScript even in --profile compat
-  --js-mem <mb>            QuickJS-ng memory limit in MB (default: 16)
-  --js-timeout <ms>        QuickJS-ng per-turn timeout in ms (default: 2000)
+  --js-mem <mb>            QuickJS-ng soft memory limit in MB (default: 64)
+  --js-mem-max <mb>        Auto-escalate ceiling on JS OOM in MB (default: 256, Android: 128)
+  --js-timeout <ms>        QuickJS-ng per-turn timeout in ms (default: 8000)
   --viewport <WxH>         Layout viewport dimensions (default: 1024x768)
   --timeout <secs>         Network timeout in seconds (default: 15)
   --max-bytes <n>          Max response body size in bytes (default: 8388608)
@@ -1306,12 +1332,15 @@ mod tests {
             parse_args(["--headless", "--dump", "text", "https://example.com"]).unwrap();
         assert!(default_cfg.options.enable_js);
         assert_eq!(default_cfg.options.js_mem_mb, DEFAULT_JS_MEM_MB);
+        assert_eq!(default_cfg.options.js_mem_max_mb, DEFAULT_JS_MEM_MAX_MB);
         assert_eq!(default_cfg.options.js_timeout_ms, DEFAULT_JS_TIMEOUT_MS);
 
         let cfg = parse_args([
             "--js",
             "--js-mem",
             "32",
+            "--js-mem-max",
+            "128",
             "--js-timeout",
             "500",
             "--headless",
@@ -1320,17 +1349,20 @@ mod tests {
         .unwrap();
         assert!(cfg.options.enable_js);
         assert_eq!(cfg.options.js_mem_mb, 32);
+        assert_eq!(cfg.options.js_mem_max_mb, 128);
         assert_eq!(cfg.options.js_timeout_ms, 500);
 
         let eq_cfg = parse_args([
             "--js",
             "--js-mem=8",
+            "--js-mem-max=64",
             "--js-timeout=150",
             "file:///tmp/x.html",
         ])
         .unwrap();
         assert!(eq_cfg.options.enable_js);
         assert_eq!(eq_cfg.options.js_mem_mb, 8);
+        assert_eq!(eq_cfg.options.js_mem_max_mb, 64);
         assert_eq!(eq_cfg.options.js_timeout_ms, 150);
     }
 
@@ -1340,6 +1372,10 @@ mod tests {
         assert!(parse_args(["--js-mem", "abc"]).is_err());
         assert!(parse_args(["--js-mem"]).is_err());
         assert!(parse_args(["--js-mem=0"]).is_err());
+        assert!(parse_args(["--js-mem-max", "0"]).is_err());
+        assert!(parse_args(["--js-mem-max", "abc"]).is_err());
+        assert!(parse_args(["--js-mem-max"]).is_err());
+        assert!(parse_args(["--js-mem-max=0"]).is_err());
         assert!(parse_args(["--js-timeout", "0"]).is_err());
         assert!(parse_args(["--js-timeout", "nope"]).is_err());
         assert!(parse_args(["--js-timeout"]).is_err());

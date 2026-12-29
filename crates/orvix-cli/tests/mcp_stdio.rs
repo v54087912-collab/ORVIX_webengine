@@ -64,6 +64,7 @@ fn mcp_cli_stdio_privacy_and_compat_handshake() {
         );
         let listed = read_json_line(&mut stdout);
         assert!(listed.contains(r#""name":"navigate""#), "{}", listed);
+        assert!(listed.contains(r#""name":"extract_data""#), "{}", listed);
         assert!(listed.contains(r#""name":"screenshot""#), "{}", listed);
 
         write_rpc(
@@ -73,6 +74,8 @@ fn mcp_cli_stdio_privacy_and_compat_handshake() {
         let nav = read_json_line(&mut stdout);
         assert!(nav.contains(r#""isError":false"#), "{}", nav);
         assert!(nav.contains("Cli"), "{}", nav);
+        assert!(nav.contains("rendered"), "{}", nav);
+        assert!(nav.contains("warnings"), "{}", nav);
 
         write_rpc(
             &mut stdin,
@@ -93,6 +96,7 @@ fn mcp_cli_stdio_privacy_and_compat_handshake() {
         let shot = read_json_line(&mut stdout);
         assert!(shot.contains(r#""type":"image""#), "{}", shot);
         assert!(shot.contains(r#""mimeType":"image/png""#), "{}", shot);
+        assert!(shot.contains(r#""is_blank""#), "{}", shot);
 
         drop(stdin);
         let status = child.wait().unwrap();

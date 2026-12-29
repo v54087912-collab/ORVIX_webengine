@@ -348,14 +348,25 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
                 {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1.0"}}},
                 {"jsonrpc": "2.0", "method": "notifications/initialized"},
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "navigate", "arguments": {"url": f"{base}/article.html", "wait_until": "content_ready"}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "extract_data", "arguments": {"chunk": 200}}},
+                {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "screenshot", "arguments": {}}},
             ]
             payload = "\n".join(json.dumps(m) for m in msgs) + "\n"
             r = subprocess.run([bin_str, "mcp"], input=payload, capture_output=True, text=True, timeout=20)
             assert r.returncode == 0, r.stderr
             replies = [json.loads(line) for line in r.stdout.strip().splitlines() if line.strip()]
-            tools = replies[-1]["result"]["tools"]
-            assert len(tools) >= 19, f"expected >=19 MCP tools, got {len(tools)}"
-            return f"{len(tools)} MCP tools listed"
+            tools = replies[1]["result"]["tools"]
+            names = {t["name"] for t in tools}
+            assert len(tools) >= 20, f"expected >=20 MCP tools, got {len(tools)}"
+            assert "extract_data" in names, f"missing extract_data in {names}"
+            nav_obj = json.loads(replies[2]["result"]["content"][0]["text"])
+            assert "rendered" in nav_obj and "warnings" in nav_obj and nav_obj.get("wait_satisfied") is True, nav_obj
+            data_obj = json.loads(replies[3]["result"]["content"][0]["text"])
+            assert "meta" in data_obj and "chunks" in data_obj, data_obj
+            shot_sc = replies[4]["result"].get("structuredContent", {})
+            assert "is_blank" in shot_sc, replies[4]
+            return f"{len(tools)} MCP tools + smart navigate + extract_data + blank check OK"
 
         def chk_search_cli_and_mcp():
             # 1. CLI JSON search with --search-url and --limit
@@ -553,7 +564,12 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
 
         def chk_doctor_cache_and_min_words():
             r_doc = subprocess.run([bin_str, "doctor"], capture_output=True, text=True, timeout=20)
-            assert r_doc.returncode == 0 and "ALL CHECKS PASSED" in r_doc.stdout, r_doc.stdout + r_doc.stderr
+            assert (
+                r_doc.returncode == 0
+                and "ALL CHECKS PASSED" in r_doc.stdout
+                and "SPA APIs:" in r_doc.stdout
+                and "Error diag:" in r_doc.stdout
+            ), r_doc.stdout + r_doc.stderr
 
             cache_dir = root / "cache"
             r_warm = subprocess.run(
@@ -600,7 +616,7 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
             (f"{label}: 100-page streaming JSONL crawl (-j 4)", chk_crawl_jsonl),
             (f"{label}: privacy HTTPS-only guard", chk_privacy_block),
             (f"{label}: PNG screenshot 800x480", chk_screenshot),
-            (f"{label}: MCP stdio (19 tools)", chk_mcp),
+            (f"{label}: MCP stdio (20 tools)", chk_mcp),
             (f"{label}: search CLI + MCP tool (SearXNG mock)", chk_search_cli_and_mcp),
             (f"{label}: RSS memory stats", chk_rss_stats),
         ]:

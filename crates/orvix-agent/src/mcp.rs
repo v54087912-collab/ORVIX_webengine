@@ -156,7 +156,7 @@ impl<'a> McpServer<'a> {
                 (
                     "instructions",
                     JsonValue::string(
-                        "Drive a headless orvix session. Call navigate first, then snapshot/click/fill/submit. Default profile is compat (sandboxed JS on); pass --profile privacy for JS off. screenshot returns a clean viewport PNG unless path is set; pass chrome=true to include the URL/status bar.",
+                        "Drive a headless orvix session. Call navigate first (supports wait_for_selector, wait_for_text, wait_until, and per-call js_mem_mb/js_timeout_ms overrides), then snapshot/extract_data/click/fill/submit. Default profile is compat (sandboxed JS on, 64MB soft / 256MB auto-escalate); pass --profile privacy for JS off. screenshot returns a clean viewport PNG with is_blank detection unless path is set; pass chrome=true to include the URL/status bar.",
                     ),
                 ),
             ]),
@@ -269,28 +269,69 @@ impl<'a> McpServer<'a> {
             if path.trim().is_empty() {
                 return tool_error("screenshot path must not be empty");
             }
+            let ext = std::path::Path::new(path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
             match self
                 .session
-                .render_screenshot_with_chrome(path, with_chrome)
+                .render_screenshot_bytes_with_meta(&ext, with_chrome)
             {
-                Ok(bytes) => tool_success_json(&JsonValue::object(vec![
-                    ("path", JsonValue::string(path)),
-                    ("bytes", JsonValue::Number(bytes as f64)),
-                ])),
+                Ok((bytes, is_blank)) => {
+                    if let Some(parent) = std::path::Path::new(path).parent() {
+                        if !parent.as_os_str().is_empty() {
+                            if let Err(err) = std::fs::create_dir_all(parent) {
+                                return tool_error(err.to_string());
+                            }
+                        }
+                    }
+                    if let Err(err) = std::fs::write(path, &bytes) {
+                        return tool_error(err.to_string());
+                    }
+                    let mut fields = vec![
+                        ("path", JsonValue::string(path)),
+                        ("bytes", JsonValue::Number(bytes.len() as f64)),
+                        ("is_blank", JsonValue::Bool(is_blank)),
+                    ];
+                    if is_blank {
+                        fields.push((
+                            "warning",
+                            JsonValue::string("screenshot appears blank (uniform color)"),
+                        ));
+                    }
+                    tool_success_json(&JsonValue::object(fields))
+                }
                 Err(err) => tool_error(err.to_string()),
             }
         } else {
-            match self.session.render_screenshot_bytes("png", with_chrome) {
-                Ok(png) => {
+            match self
+                .session
+                .render_screenshot_bytes_with_meta("png", with_chrome)
+            {
+                Ok((png, is_blank)) => {
                     let encoded = base64_encode(&png);
+                    let mut content = vec![JsonValue::object(vec![
+                        ("type", JsonValue::string("image")),
+                        ("data", JsonValue::string(encoded)),
+                        ("mimeType", JsonValue::string("image/png")),
+                    ])];
+                    if is_blank {
+                        content.push(JsonValue::object(vec![
+                            ("type", JsonValue::string("text")),
+                            (
+                                "text",
+                                JsonValue::string(
+                                    "Warning: screenshot appears blank (uniform color; page may be empty or JS failed to render).",
+                                ),
+                            ),
+                        ]));
+                    }
                     JsonValue::object(vec![
+                        ("content", JsonValue::Array(content)),
                         (
-                            "content",
-                            JsonValue::Array(vec![JsonValue::object(vec![
-                                ("type", JsonValue::string("image")),
-                                ("data", JsonValue::string(encoded)),
-                                ("mimeType", JsonValue::string("image/png")),
-                            ])]),
+                            "structuredContent",
+                            JsonValue::object(vec![("is_blank", JsonValue::Bool(is_blank))]),
                         ),
                         ("isError", JsonValue::Bool(false)),
                     ])
@@ -490,6 +531,7 @@ fn is_known_tool(name: &str) -> bool {
             | "submit"
             | "extract_links"
             | "extract_text"
+            | "extract_data"
             | "set_viewport"
             | "screenshot"
             | "eval"
@@ -506,6 +548,17 @@ fn validate_tool_arguments(name: &str, args: &JsonValue) -> Result<(), String> {
     match name {
         "navigate" => {
             require_str(args, "url")?;
+            if let Some(wu) = args.get_str("wait_until") {
+                match wu.trim().to_ascii_lowercase().as_str() {
+                    "load" | "timers_idle" | "content_ready" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid wait_until '{}': expected load, timers_idle, or content_ready",
+                            other
+                        ));
+                    }
+                }
+            }
         }
         "click" => {
             if args.get_usize("ref").is_none()
@@ -633,9 +686,18 @@ fn tool_definitions() -> Vec<JsonValue> {
     vec![
         tool(
             "navigate",
-            "Navigate the current session to a URL (https, file://, data:, or http when allowed) and return page title/status.",
+            "Navigate the current session to a URL (https, file://, data:, or http when allowed). Returns page title/status, rendered flag, JS error/warnings, fallback_data when blank/failed, and optional smart wait status.",
             schema_object(
-                vec![("url", schema_string("Absolute or relative URL to open"))],
+                vec![
+                    ("url", schema_string("Absolute or relative URL to open")),
+                    ("wait_for_selector", schema_string("Optional CSS selector to wait for after load")),
+                    ("wait_for_text", schema_string("Optional text substring to wait for after load")),
+                    ("wait_until", schema_string("Optional wait mode: load (default), timers_idle, or content_ready")),
+                    ("wait_timeout_ms", schema_integer("Optional wait condition timeout in ms (max 30000)")),
+                    ("js_mem_mb", schema_integer("Optional per-call QuickJS soft memory limit override in MB")),
+                    ("js_mem_max_mb", schema_integer("Optional per-call QuickJS OOM auto-escalate ceiling override in MB")),
+                    ("js_timeout_ms", schema_integer("Optional per-call QuickJS execution timeout override in ms")),
+                ],
                 &["url"],
             ),
         ),
@@ -709,6 +771,17 @@ fn tool_definitions() -> Vec<JsonValue> {
             "extract_text",
             "Extract visible plain text from the current page.",
             empty_schema(),
+        ),
+        tool(
+            "extract_data",
+            "Extract zero-JS structured metadata (description, canonical, OG tags, JSON-LD, embedded JSON), markdown, links, warnings, and optional RAG chunks.",
+            schema_object(
+                vec![
+                    ("chunk", schema_integer("Optional target chunk size in characters to split markdown into RAG chunks")),
+                    ("max_chars", schema_integer("Optional max characters to keep in markdown")),
+                ],
+                &[],
+            ),
         ),
         tool(
             "set_viewport",

@@ -44,6 +44,58 @@ pub struct CachedStylesheet {
 /// Thread-safe stylesheet cache shared across parallel crawl workers.
 pub type SharedStylesheetCache = Arc<Mutex<HashMap<String, CachedStylesheet>>>;
 
+/// Default QuickJS-ng soft memory limit per page runtime (in MiB).
+pub const DEFAULT_JS_MEM_MB: usize = 64;
+/// Default QuickJS-ng auto-escalation ceiling (in MiB). Lower on Android to protect device RAM.
+pub const DEFAULT_JS_MEM_MAX_MB: usize = if cfg!(target_os = "android") { 128 } else { 256 };
+/// Default QuickJS-ng per-turn execution timeout (in ms).
+pub const DEFAULT_JS_TIMEOUT_MS: u64 = 8000;
+/// Maximum number of OOM escalation retry steps per navigation (e.g., 64 -> 128 -> 256 MB).
+const MAX_JS_OOM_ESCALATIONS: usize = 2;
+
+fn is_js_oom_error(err: Option<&str>) -> bool {
+    let Some(msg) = err else {
+        return false;
+    };
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("memory limit exceeded") || lower.contains("out of memory")
+}
+
+/// Sample a framebuffer to detect blank/nearly-uniform renders (e.g. unhydrated white SPAs).
+pub fn is_blank_framebuffer(pixels: &[u8], width: u32, height: u32) -> bool {
+    let total_pixels = (width as usize).saturating_mul(height as usize);
+    if total_pixels == 0 || pixels.len() < 4 {
+        return true;
+    }
+    let step = (total_pixels / 4096).max(1);
+    let r0 = pixels[0];
+    let g0 = pixels[1];
+    let b0 = pixels[2];
+    let a0 = pixels[3];
+    let mut sampled = 0usize;
+    let mut matching = 0usize;
+    let mut idx = 0usize;
+    while idx < total_pixels {
+        let off = idx * 4;
+        if off + 3 >= pixels.len() {
+            break;
+        }
+        sampled += 1;
+        if pixels[off] == r0
+            && pixels[off + 1] == g0
+            && pixels[off + 2] == b0
+            && pixels[off + 3] == a0
+        {
+            matching += 1;
+        }
+        idx += step;
+    }
+    if sampled == 0 {
+        return true;
+    }
+    matching * 1000 >= sampled * 995
+}
+
 /// Configuration for a `BrowserSession`, mirroring `PrivacyPolicy` plus viewport & CSS options.
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
@@ -70,6 +122,7 @@ pub struct SessionConfig {
     pub build_snapshot_on_nav: bool,
     pub enable_js: bool,
     pub js_memory_limit_mb: usize,
+    pub js_memory_max_mb: usize,
     pub js_timeout_ms: u64,
 }
 
@@ -99,8 +152,9 @@ impl Default for SessionConfig {
             keep_history: true,
             build_snapshot_on_nav: true,
             enable_js: false,
-            js_memory_limit_mb: 16,
-            js_timeout_ms: 2000,
+            js_memory_limit_mb: DEFAULT_JS_MEM_MB,
+            js_memory_max_mb: DEFAULT_JS_MEM_MAX_MB,
+            js_timeout_ms: DEFAULT_JS_TIMEOUT_MS,
         }
     }
 }
@@ -132,8 +186,9 @@ impl SessionConfig {
             keep_history: true,
             build_snapshot_on_nav: true,
             enable_js: profile.default_enable_js(),
-            js_memory_limit_mb: 16,
-            js_timeout_ms: 2000,
+            js_memory_limit_mb: DEFAULT_JS_MEM_MB,
+            js_memory_max_mb: DEFAULT_JS_MEM_MAX_MB,
+            js_timeout_ms: DEFAULT_JS_TIMEOUT_MS,
         }
     }
 
@@ -272,6 +327,9 @@ pub struct SessionStats {
     pub js_fetch_blocked: usize,
     pub js_console_messages: usize,
     pub js_memory_used_bytes: usize,
+    pub js_memory_limit_mb: usize,
+    pub js_memory_max_mb: usize,
+    pub js_memory_escalated: bool,
     pub js_last_error: Option<String>,
 }
 
@@ -357,6 +415,18 @@ impl SessionStats {
             (
                 "js_memory_used_bytes",
                 JsonValue::Number(self.js_memory_used_bytes as f64),
+            ),
+            (
+                "js_memory_limit_mb",
+                JsonValue::Number(self.js_memory_limit_mb as f64),
+            ),
+            (
+                "js_memory_max_mb",
+                JsonValue::Number(self.js_memory_max_mb as f64),
+            ),
+            (
+                "js_memory_escalated",
+                JsonValue::Bool(self.js_memory_escalated),
             ),
             (
                 "js_last_error",
@@ -468,7 +538,13 @@ pub struct BrowserSession {
     current_compiled_sheets: Vec<Arc<CompiledStylesheet>>,
     js_enabled: bool,
     js_config: Option<JsConfig>,
+    js_memory_limit_mb: usize,
+    js_memory_max_mb: usize,
+    last_js_memory_limit_mb: usize,
+    js_memory_escalated: bool,
+    js_timeout_ms: u64,
     js_reset_pending: bool,
+    current_doc_is_spa_shell: bool,
     png_raw_buf: Vec<u8>,
     png_zlib_buf: Vec<u8>,
 }
@@ -484,10 +560,13 @@ impl BrowserSession {
         let keep_history = config.keep_history;
         let build_snapshot_on_nav = config.build_snapshot_on_nav;
         let js_enabled = config.enable_js;
+        let js_memory_limit_mb = config.js_memory_limit_mb.max(1);
+        let js_memory_max_mb = config.js_memory_max_mb.max(js_memory_limit_mb);
+        let js_timeout_ms = config.js_timeout_ms.max(1);
         let js_config = if js_enabled {
             Some(JsConfig {
-                memory_limit_bytes: config.js_memory_limit_mb.max(1).saturating_mul(1024 * 1024),
-                timeout_ms: config.js_timeout_ms.max(1),
+                memory_limit_bytes: js_memory_limit_mb.saturating_mul(1024 * 1024),
+                timeout_ms: js_timeout_ms,
                 ..JsConfig::default()
             })
         } else {
@@ -523,7 +602,13 @@ impl BrowserSession {
             current_compiled_sheets: Vec::new(),
             js_enabled,
             js_config,
+            js_memory_limit_mb,
+            js_memory_max_mb,
+            last_js_memory_limit_mb: js_memory_limit_mb,
+            js_memory_escalated: false,
+            js_timeout_ms,
             js_reset_pending: false,
+            current_doc_is_spa_shell: false,
             png_raw_buf: Vec::new(),
             png_zlib_buf: Vec::new(),
         }
@@ -967,6 +1052,16 @@ impl BrowserSession {
         format: &str,
         with_chrome: bool,
     ) -> Result<Vec<u8>, AgentError> {
+        let (bytes, _is_blank) = self.render_screenshot_bytes_with_meta(format, with_chrome)?;
+        Ok(bytes)
+    }
+
+    /// Render the current page layout to PNG or PPM bytes along with blank-page detection.
+    pub fn render_screenshot_bytes_with_meta(
+        &mut self,
+        format: &str,
+        with_chrome: bool,
+    ) -> Result<(Vec<u8>, bool), AgentError> {
         self.ensure_layout()?;
         let layout = self.layout.as_ref().ok_or(AgentError::NoDocument)?;
         let bg = orvix_dom::Color {
@@ -976,6 +1071,7 @@ impl BrowserSession {
             a: 255,
         };
         let mut fb = render_layout(layout, 0, bg);
+        let is_blank = is_blank_framebuffer(&fb.pixels, fb.width, fb.height);
         if with_chrome {
             let status = if self.is_tls {
                 format!("HTTPS {}", self.current_status)
@@ -990,14 +1086,17 @@ impl BrowserSession {
             draw_chrome_bar(&mut fb, &self.current_url, &status, blocked);
         }
 
-        match format.to_ascii_lowercase().as_str() {
-            "png" => Ok(fb.to_png_with_scratch(&mut self.png_raw_buf, &mut self.png_zlib_buf)),
-            "ppm" => Ok(fb.to_ppm()),
-            other => Err(AgentError::UnsupportedFormat(format!(
-                "'{}' (expected png or ppm)",
-                other
-            ))),
-        }
+        let bytes = match format.to_ascii_lowercase().as_str() {
+            "png" => fb.to_png_with_scratch(&mut self.png_raw_buf, &mut self.png_zlib_buf),
+            "ppm" => fb.to_ppm(),
+            other => {
+                return Err(AgentError::UnsupportedFormat(format!(
+                    "'{}' (expected png or ppm)",
+                    other
+                )));
+            }
+        };
+        Ok((bytes, is_blank))
     }
 
     /// Render the current page layout to a `.png` or `.ppm` file, optionally with a browser chrome bar.
@@ -1076,18 +1175,179 @@ impl BrowserSession {
         }
     }
 
-    /// Wait up to `max_wait_ms` (capped at 2000 ms) for due JS timers and flush them.
+    /// Wait up to `max_wait_ms` (capped by configured `js_timeout_ms`, max 30s) for due JS timers and flush them.
     pub fn wait_timers(&mut self, max_wait_ms: u64) -> Result<usize, AgentError> {
         if self.js_reset_pending {
             return Ok(0);
         }
-        let capped = max_wait_ms.min(2000);
+        let cap = self.js_timeout_ms.max(2000).min(30_000);
+        let capped = max_wait_ms.min(cap);
         let base_url = self.effective_base_url();
         let js = self.js.as_mut().ok_or(AgentError::Js(JsError::Disabled))?;
         let doc = self.doc.as_mut().ok_or(AgentError::NoDocument)?;
         let fired = js.flush_timers(doc, &mut self.client, &base_url, capped);
         self.refresh_view();
         Ok(fired)
+    }
+
+    /// Configured base JS per-turn timeout in milliseconds.
+    pub fn configured_js_timeout_ms(&self) -> u64 {
+        self.js_timeout_ms
+    }
+
+    /// Return whether the current DOM contains at least one element matching `selector`.
+    pub fn has_selector(&self, selector: &str) -> bool {
+        self.doc
+            .as_ref()
+            .and_then(|d| d.query_selector(selector))
+            .is_some()
+    }
+
+    /// Navigate with optional per-call JS memory/timeout overrides (restored afterward).
+    pub fn navigate_with_overrides(
+        &mut self,
+        url: &str,
+        js_mem_mb: Option<usize>,
+        js_mem_max_mb: Option<usize>,
+        js_timeout_ms: Option<u64>,
+    ) -> Result<&PageSnapshot, AgentError> {
+        let orig_mem = self.js_memory_limit_mb;
+        let orig_max = self.js_memory_max_mb;
+        let orig_timeout = self.js_timeout_ms;
+        let orig_cfg = self.js_config.clone();
+
+        if let Some(mb) = js_mem_mb {
+            let clamped = mb.max(1);
+            self.js_memory_limit_mb = clamped;
+            if self.js_memory_max_mb < clamped {
+                self.js_memory_max_mb = clamped;
+            }
+        }
+        if let Some(max_mb) = js_mem_max_mb {
+            self.js_memory_max_mb = max_mb.max(self.js_memory_limit_mb);
+        }
+        if let Some(ms) = js_timeout_ms {
+            self.js_timeout_ms = ms.max(1);
+        }
+        if self.js_enabled {
+            self.js_config = Some(JsConfig {
+                memory_limit_bytes: self.js_memory_limit_mb.saturating_mul(1024 * 1024),
+                timeout_ms: self.js_timeout_ms,
+                ..JsConfig::default()
+            });
+        }
+
+        let res = self.navigate(url);
+
+        // Restore base config so subsequent unrelated navigations return to session defaults.
+        // Keep `self.last_js_memory_limit_mb` at the runtime that actually ran so follow-up
+        // `wait_timers()` / `eval_js()` operate on the live page realm.
+        self.js_memory_limit_mb = orig_mem;
+        self.js_memory_max_mb = orig_max;
+        self.js_timeout_ms = orig_timeout;
+        self.js_config = orig_cfg;
+
+        res
+    }
+
+    /// Wait for a selector, text substring, `timers_idle`, or `content_ready` after navigation.
+    /// Returns `(satisfied, elapsed_ms)`.
+    pub fn wait_for_condition(
+        &mut self,
+        wait_until: &str,
+        selector: Option<&str>,
+        text: Option<&str>,
+        timeout_ms: u64,
+    ) -> (bool, u64) {
+        let mode = wait_until.trim().to_ascii_lowercase();
+        let has_explicit = selector.is_some() || text.is_some();
+        if !has_explicit && mode != "timers_idle" && mode != "content_ready" {
+            return (true, 0);
+        }
+        let max_wait = timeout_ms.max(1).min(30_000);
+        let start = std::time::Instant::now();
+        let check_explicit = |s: &Self| -> bool {
+            let sel_ok = selector.map(|sel| s.has_selector(sel)).unwrap_or(true);
+            let txt_ok = text
+                .map(|needle| {
+                    s.snapshot
+                        .as_ref()
+                        .map(|snap| snap.text.contains(needle))
+                        .unwrap_or(false)
+                })
+                .unwrap_or(true);
+            sel_ok && txt_ok
+        };
+
+        if has_explicit && check_explicit(self) {
+            return (true, start.elapsed().as_millis() as u64);
+        }
+        if !self.js_enabled || self.js_reset_pending || self.js.is_none() {
+            let ok = if has_explicit {
+                check_explicit(self)
+            } else {
+                true
+            };
+            return (ok, start.elapsed().as_millis() as u64);
+        }
+
+        let mut last_sig: Option<(usize, usize)> = None;
+        let mut stable_ticks = 0usize;
+        let deadline = start + std::time::Duration::from_millis(max_wait);
+
+        loop {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                let ok = if has_explicit {
+                    check_explicit(self)
+                } else if mode == "timers_idle" {
+                    !self.has_pending_timers()
+                } else {
+                    false
+                };
+                return (ok, start.elapsed().as_millis() as u64);
+            }
+
+            let remaining_ms = deadline
+                .saturating_duration_since(now)
+                .as_millis()
+                .max(1) as u64;
+            let step_ms = remaining_ms.min(100);
+            let fired = self.wait_timers(step_ms).unwrap_or(0);
+
+            if has_explicit {
+                if check_explicit(self) {
+                    return (true, start.elapsed().as_millis() as u64);
+                }
+                if !self.has_pending_timers() && fired == 0 {
+                    return (false, start.elapsed().as_millis() as u64);
+                }
+            } else if mode == "timers_idle" {
+                if !self.has_pending_timers() && fired == 0 {
+                    return (true, start.elapsed().as_millis() as u64);
+                }
+            } else if mode == "content_ready" {
+                let text_len = self
+                    .snapshot
+                    .as_ref()
+                    .map(|s| s.text.trim().len())
+                    .unwrap_or(0);
+                let node_count = self.doc.as_ref().map(|d| d.nodes.len()).unwrap_or(0);
+                let sig = (text_len, node_count);
+                if text_len > 0 && last_sig == Some(sig) {
+                    stable_ticks += 1;
+                    if stable_ticks >= 2 || (!self.has_pending_timers() && fired == 0) {
+                        return (true, start.elapsed().as_millis() as u64);
+                    }
+                } else {
+                    stable_ticks = 0;
+                    last_sig = Some(sig);
+                }
+                if !self.has_pending_timers() && fired == 0 && text_len > 0 {
+                    return (true, start.elapsed().as_millis() as u64);
+                }
+            }
+        }
     }
 
     /// Returns whether the JS runtime currently has pending timers.
@@ -1152,8 +1412,45 @@ impl BrowserSession {
             js_fetch_blocked: js_stats.fetch_blocked,
             js_console_messages: js_stats.console_messages,
             js_memory_used_bytes: js_stats.memory_used_bytes,
+            js_memory_limit_mb: self.last_js_memory_limit_mb,
+            js_memory_max_mb: self.js_memory_max_mb,
+            js_memory_escalated: self.js_memory_escalated,
             js_last_error: js_stats.last_error,
         }
+    }
+
+    /// Build diagnostic metadata (`rendered`, `js_error`, `warnings`, JS stats) for the current page.
+    pub fn navigation_warnings(&self) -> (bool, Vec<String>, Option<String>) {
+        let stats = self.stats();
+        let has_text = self
+            .snapshot
+            .as_ref()
+            .map(|s| !s.text.trim().is_empty())
+            .unwrap_or(false);
+        let mut warnings = Vec::new();
+        if let Some(ref err) = stats.js_last_error {
+            if is_js_oom_error(Some(err)) {
+                warnings.push("js_memory_limit_exceeded".to_string());
+            } else if stats.js_scripts_failed > 0 {
+                warnings.push("js_execution_failed".to_string());
+            }
+        } else if stats.js_scripts_failed > 0 {
+            warnings.push("js_execution_failed".to_string());
+        }
+        if !has_text {
+            warnings.push("empty_body".to_string());
+            if self.current_doc_is_spa_shell {
+                warnings.push("spa_shell_unhydrated".to_string());
+            }
+        }
+        if stats.js_memory_escalated {
+            warnings.push(format!(
+                "js_memory_escalated_to_{}mb",
+                stats.js_memory_limit_mb
+            ));
+        }
+        let rendered = has_text && stats.element_count > 0;
+        (rendered, warnings, stats.js_last_error)
     }
 
     /// Format the current page snapshot as `"agent"`, `"text"`, `"markdown"`, or `"json"`.
@@ -1431,8 +1728,16 @@ impl BrowserSession {
         let mut ran_js = false;
         let mut needs_style = true;
         let mut dirty_subtree: Option<NodeId> = None;
+        let prev_limit_mb = self.last_js_memory_limit_mb;
+        self.js_memory_escalated = false;
+        self.last_js_memory_limit_mb = self.js_memory_limit_mb;
         if self.js_enabled {
             if has_scripts {
+                let can_escalate = self.js_memory_max_mb > self.js_memory_limit_mb;
+                let orig_doc = if can_escalate { Some(doc.clone()) } else { None };
+                if prev_limit_mb != self.js_memory_limit_mb {
+                    self.js = None;
+                }
                 if self.ensure_js().is_some() {
                     if let Some(js) = self.js.as_mut() {
                         if js.reset().is_ok() {
@@ -1443,6 +1748,62 @@ impl BrowserSession {
                             js.flush_timers(&mut doc, &mut self.client, &base_url, 100);
                             needs_style = js.styles_dirty();
                             dirty_subtree = js.dirty_root();
+                        }
+                    }
+                }
+                // Auto-escalate QuickJS-ng memory limit on OOM (e.g., 64 -> 128 -> 256 MB).
+                if ran_js {
+                    let mut attempt_mb = self.js_memory_limit_mb;
+                    let mut steps = 0usize;
+                    while steps < MAX_JS_OOM_ESCALATIONS && attempt_mb < self.js_memory_max_mb {
+                        let hit_oom = self
+                            .js
+                            .as_ref()
+                            .map(|j| is_js_oom_error(j.stats().last_error.as_deref()))
+                            .unwrap_or(false);
+                        if !hit_oom {
+                            break;
+                        }
+                        let Some(ref clean_doc) = orig_doc else {
+                            break;
+                        };
+                        let next_mb = attempt_mb.saturating_mul(2).min(self.js_memory_max_mb);
+                        if next_mb <= attempt_mb {
+                            break;
+                        }
+                        let retry_cfg = JsConfig {
+                            memory_limit_bytes: next_mb.saturating_mul(1024 * 1024),
+                            timeout_ms: self.js_timeout_ms,
+                            ..JsConfig::default()
+                        };
+                        if let Ok(mut retry_js) = JsRuntime::new(retry_cfg) {
+                            let mut retry_doc = clean_doc.clone();
+                            retry_js.set_compiled_stylesheets(
+                                compiled_sheets.clone(),
+                                viewport_w,
+                                true,
+                            );
+                            retry_js.execute_page_scripts(
+                                &mut retry_doc,
+                                &mut self.client,
+                                &base_url,
+                            );
+                            retry_js.flush_timers(
+                                &mut retry_doc,
+                                &mut self.client,
+                                &base_url,
+                                100,
+                            );
+                            doc = retry_doc;
+                            needs_style = retry_js.styles_dirty();
+                            dirty_subtree = retry_js.dirty_root();
+                            self.js = Some(retry_js);
+                            self.last_js_memory_limit_mb = next_mb;
+                            self.js_memory_escalated = true;
+                            attempt_mb = next_mb;
+                            steps += 1;
+                        } else {
+                            break;
                         }
                     }
                 }
@@ -1489,6 +1850,7 @@ impl BrowserSession {
         self.stylesheets_loaded = compiled_sheets.len();
         self.stylesheets_skipped = css_skipped_count;
         self.current_compiled_sheets = compiled_sheets;
+        self.current_doc_is_spa_shell = is_spa_shell(&doc);
         self.doc = Some(doc);
         self.snapshot = snapshot;
         // Layout is deferred until a screenshot, hit-test, or viewport paint needs it.

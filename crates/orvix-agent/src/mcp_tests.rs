@@ -169,6 +169,7 @@ fn mcp_initialize_ping_list_and_initialized_notification() {
         "forward",
         "extract_links",
         "extract_text",
+        "extract_data",
     ] {
         assert!(names.contains(&expected), "missing tool {}", expected);
     }
@@ -622,6 +623,73 @@ fn mcp_search_tool_uses_searxng_and_preserves_page() {
         JsonValue::object(Vec::<(String, JsonValue)>::new()),
     );
     assert!(result_text(&ext).contains("stay"));
+}
+
+#[test]
+fn mcp_smart_navigate_wait_fallback_and_extract_data() {
+    let mut cfg = SessionConfig::for_profile(RuntimeProfile::Compat);
+    cfg.keep_history = false;
+    let mut session = BrowserSession::new(cfg);
+    let mut server = McpServer::new(&mut session);
+    initialize(&mut server, MCP_PROTOCOL_VERSION);
+
+    // 1. wait_for_selector waits for timer-injected DOM content.
+    let delayed_url = "data:text/html,<head><meta name='description' content='Delayed SPA'><meta property='og:title' content='OG Delayed'></head><body><div id='root'></div><script>setTimeout(()=>{const el=document.createElement('p');el.id='ready';el.textContent='LOADED_OK';document.getElementById('root').appendChild(el);},40);</script></body>";
+    let nav = call_tool(
+        &mut server,
+        10,
+        "navigate",
+        JsonValue::object(vec![
+            ("url", JsonValue::string(delayed_url)),
+            ("wait_for_selector", JsonValue::string("#ready")),
+            ("wait_timeout_ms", JsonValue::Number(1000.0)),
+            ("js_mem_mb", JsonValue::Number(32.0)),
+            ("js_timeout_ms", JsonValue::Number(4000.0)),
+        ]),
+    );
+    let nav_res = parse_json(&result_text(&nav)).unwrap();
+    assert_eq!(nav_res.get_bool("wait_satisfied"), Some(true));
+    assert_eq!(nav_res.get_bool("rendered"), Some(true));
+
+    // 2. extract_data returns structured metadata and RAG chunks.
+    let data = call_tool(
+        &mut server,
+        11,
+        "extract_data",
+        JsonValue::object(vec![("chunk", JsonValue::Number(50.0))]),
+    );
+    let data_res = parse_json(&result_text(&data)).unwrap();
+    assert_eq!(data_res.get_bool("rendered"), Some(true));
+    assert_eq!(
+        data_res
+            .get("meta")
+            .unwrap()
+            .get_str("description"),
+        Some("Delayed SPA")
+    );
+    assert!(data_res.get("chunks").unwrap().as_array().unwrap().len() >= 1);
+
+    // 3. Failed/empty JS page includes fallback_data automatically.
+    let broken_url = "data:text/html,<head><meta name='description' content='Fallback Meta'><meta property='og:title' content='OG Fallback'></head><body><script>throw new Error('spa_crash');</script></body>";
+    let broken = call_tool(
+        &mut server,
+        12,
+        "navigate",
+        JsonValue::object(vec![("url", JsonValue::string(broken_url))]),
+    );
+    let broken_res = parse_json(&result_text(&broken)).unwrap();
+    assert_eq!(broken_res.get_bool("rendered"), Some(false));
+    assert!(broken_res
+        .get_str("js_error")
+        .unwrap_or("")
+        .contains("spa_crash"));
+    assert_eq!(
+        broken_res
+            .get("fallback_data")
+            .unwrap()
+            .get_str("description"),
+        Some("Fallback Meta")
+    );
 }
 
 fn stringify_line(value: &JsonValue) -> String {

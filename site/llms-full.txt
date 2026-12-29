@@ -77,7 +77,7 @@ orvix mcp
 - `--progress` — Print live crawl stats (`pages/s`, `ok/err`, `RSS`) to stderr
 - `-j, --jobs <N>` — Parallel workers (`1..=64`, default `1`)
 - `--js` / `--js-auto` / `--no-js` — Control QuickJS-ng execution
-- `--js-mem <mb>` (default `16`) / `--js-timeout <ms>` (default `2000`)
+- `--js-mem <mb>` (default `64`) / `--js-mem-max <mb>` (auto-escalate ceiling on OOM: default `256`, Android `128`) / `--js-timeout <ms>` (default `8000`)
 - `--css` / `--no-css` — Toggle external stylesheet fetching
 - `--allow-http` / `--https-only` — Toggle plain HTTP
 - `--block` / `--no-block` / `--blocklist <file>` — Tracker blocking
@@ -114,7 +114,7 @@ Error record (isolated, never aborts batch):
 { "url": "https://bad.invalid", "ok": false, "error": "network error: ...", "elapsed_ms": 1 }
 ```
 
-## 6. MCP Server (19 Tools)
+## 6. MCP Server (20 Tools)
 Run `orvix mcp` (or `orvix mcp --profile privacy`).
 Claude Code: `claude mcp add orvix -- /absolute/path/to/orvix mcp`
 Cursor (`.cursor/mcp.json`):
@@ -125,10 +125,14 @@ Cursor (`.cursor/mcp.json`):
   }
 }
 ```
-Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`, `search`.
+Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `extract_data`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`, `search`.
 
+- Smart `navigate` supports `wait_for_selector`, `wait_for_text`, `wait_until` (`load` | `timers_idle` | `content_ready`), `wait_timeout_ms`, and per-call `js_mem_mb` / `js_mem_max_mb` / `js_timeout_ms` overrides.
+- Diagnostics: `navigate` returns `rendered`, `js_error`, `warnings`, `js_memory_limit_mb`, `js_memory_escalated`, `waited_ms`, `wait_satisfied`, and zero-JS `fallback_data` when `!rendered`.
+- Blank-page detection: `screenshot` reports `is_blank` and a warning when the rendered viewport is nearly uniform.
+- `extract_data`: returns `meta` (description, canonical, OG, JSON-LD, embedded JSON), `markdown`, `links`, `warnings`, and optional RAG `chunks`.
 - Warm HTTP API: `orvix --serve 127.0.0.1:8765` exposing `POST /scrape` and parallel `POST /batch` JSON endpoints
-- Health check: `orvix doctor` (OS/arch, RSS on Linux & Windows, DOM+AI fast path, QuickJS-ng)
+- Health check: `orvix doctor` (OS/arch, RSS on Linux & Windows, DOM+AI fast path, QuickJS-ng budget, SPA APIs, JS error diagnostics)
 - Warm HTTP REST endpoints (`orvix --serve 127.0.0.1:8765 [--token <tok>]`):
   - `POST /scrape` — `{ "url", "selector"?, "max_chars"?, "max_tokens"?, "chunk"? }`
   - `POST /batch` — `{ "urls": [...], "jobs"?: 4, "selector"?, "max_chars"?, "max_tokens"?, "chunk"? }`

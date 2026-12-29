@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ORVIX — 3.2 MB AI-Native Web Engine &amp; Privacy Browser</title>
-  <meta name="description" content="ORVIX is a minimal, zero-dependency Rust web browser and high-speed AI scraping engine. 3.2 MB binary, 5.5 MiB RSS, built-in zero-key web search, sandboxed QuickJS-ng, and 19-tool MCP server.">
+  <meta name="description" content="ORVIX is a minimal, zero-dependency Rust web browser and high-speed AI scraping engine. 3.2 MB binary, 5.5 MiB RSS, built-in zero-key web search, sandboxed QuickJS-ng, and 20-tool MCP server.">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
   <link rel="canonical" href="https://orvixweb.pages.dev/">
   <meta name="theme-color" content="#050507">
@@ -12,7 +12,7 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://orvixweb.pages.dev/">
   <meta property="og:title" content="ORVIX — 3.2 MB AI-Native Web Engine">
-  <meta property="og:description" content="Pure Rust web browser &amp; headless AI scraper with zero-key web search and a 19-tool MCP server. Linux, Windows, and Android.">
+  <meta property="og:description" content="Pure Rust web browser &amp; headless AI scraper with zero-key web search and a 20-tool MCP server. Linux, Windows, and Android.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
   <meta property="og:image:type" content="image/png">
@@ -21,7 +21,7 @@
   <meta property="og:image:alt" content="ORVIX — 3.2 MB AI-Native Web Engine">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ORVIX — 3.2 MB AI-Native Web Engine">
-  <meta name="twitter:description" content="3.2 MB binary, 5.5 MiB RSS, built-in zero-key web search, sandboxed QuickJS-ng, and 19-tool MCP server.">
+  <meta name="twitter:description" content="3.2 MB binary, 5.5 MiB RSS, built-in zero-key web search, sandboxed QuickJS-ng, and 20-tool MCP server.">
   <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
   <meta name="twitter:image:alt" content="ORVIX — 3.2 MB AI-Native Web Engine">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -58,7 +58,7 @@
         },
         "featureList": [
           "Zero-key web search via DuckDuckGo HTML and optional SearXNG JSON",
-          "19-tool built-in MCP server for AI agents",
+          "20-tool built-in MCP server for AI agents",
           "High-speed AI Markdown, JSON-LD, and RAG chunk extraction",
           "Sandboxed QuickJS-ng with adaptive --js-auto SPA hydration",
           "Cross-platform prebuilt binaries for Linux, Windows, and Android"
@@ -136,7 +136,7 @@
         <h1>The <span class="grad">3.2 MB</span> web engine built for AI &amp; speed.</h1>
         <p class="lead">
           No Chromium. No Blink. No V8. No telemetry. Extract clean Markdown, JSON-LD,
-          and RAG chunks in milliseconds — with zero-key web search, sandboxed QuickJS-ng, and a 19-tool MCP server built in.
+          and RAG chunks in milliseconds — with zero-key web search, sandboxed QuickJS-ng, and a 20-tool MCP server built in.
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="./docs/">Read the Docs</a>
@@ -269,7 +269,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             </div>
             <h3>Sandboxed QuickJS-ng</h3>
-            <p><code>--js-auto</code> runs zero-JS first and boots QuickJS-ng (16 MiB heap cap, 2 s timeout, zero filesystem/process access) only on SPA shells.</p>
+            <p><code>--js-auto</code> runs zero-JS first and boots QuickJS-ng (64 MiB soft heap with auto-escalation to 256 MiB / 128 MiB Android, 8 s timeout, zero filesystem/process access) only on SPA shells.</p>
           </div>
           <div class="card">
             <div class="icon-box">
@@ -296,7 +296,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
             </thead>
             <tbody>
               <tr><td><code>CLI</code></td><td>CLI parser, short commands, parallel crawler, TUI, X11 <code>--gui</code>, <code>orvix mcp</code></td><td><code>std</code> only</td></tr>
-              <tr><td><code>Agent</code></td><td>JSON parser/serializer, session engine, JSON-RPC loop, HTTP control API, 19-tool MCP</td><td><code>std</code> only</td></tr>
+              <tr><td><code>Agent</code></td><td>JSON parser/serializer, session engine, JSON-RPC loop, HTTP control API, 20-tool MCP</td><td><code>std</code> only</td></tr>
               <tr><td><code>Net</code></td><td>HTTP/1.1 keep-alive, strict OpenSSL TLS, gzip/deflate/brotli, cookies, tracker blocking</td><td><code>std</code> + OpenSSL/zlib/brotli</td></tr>
               <tr><td><code>DOM</code></td><td>Arena DOM, HTML parser, CSS cascade, selectors, XML sitemap, structured &amp; RAG extraction</td><td><code>std</code> only</td></tr>
               <tr><td><code>Layout</code></td><td>Block/inline/flex/grid/table layout, inline SVG, PNG encoder, optional FreeType visual mode</td><td><code>std</code> (+ FreeType in visual)</td></tr>

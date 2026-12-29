@@ -520,8 +520,8 @@ fn privacy_and_compat_session_profiles() {
     assert!(compat_cfg.allow_http);
     assert!(!compat_cfg.block_trackers);
     assert!(!compat_cfg.send_dnt_gpc);
-    assert_eq!(compat_cfg.js_memory_limit_mb, 16);
-    assert_eq!(compat_cfg.js_timeout_ms, 2000);
+    assert_eq!(compat_cfg.js_memory_limit_mb, 64);
+    assert_eq!(compat_cfg.js_timeout_ms, 8000);
 
     let html = r#"<html><head><title>Compat</title></head><body><p id="out">before</p><script>document.getElementById('out').textContent='after';</script></body></html>"#;
     let mut compat = BrowserSession::new(compat_cfg);
@@ -531,6 +531,47 @@ fn privacy_and_compat_session_profiles() {
     assert!(compat.stats().js_enabled);
     assert!(compat.text().contains("after"));
     assert!(!compat.text().contains("before"));
+
+    // Verify blank framebuffer detection, navigate diagnostics, and OOM auto-escalation.
+    let blank_pixels = vec![255u8; 64 * 64 * 4];
+    assert!(crate::is_blank_framebuffer(&blank_pixels, 64, 64));
+    let mut non_blank = blank_pixels.clone();
+    for px in non_blank.chunks_exact_mut(4).take(100) {
+        px[0] = 0;
+        px[1] = 0;
+        px[2] = 0;
+    }
+    assert!(!crate::is_blank_framebuffer(&non_blank, 64, 64));
+
+    let mut err_sess = BrowserSession::new(SessionConfig::for_profile(RuntimeProfile::Compat));
+    let nav_resp = handle_request(
+        &mut err_sess,
+        &parse_json(
+            r#"{"method":"navigate","params":{"url":"data:text/html,<script>throw new Error('boom');</script>"}}"#,
+        )
+        .unwrap(),
+    );
+    let nav_res = nav_resp.get("result").unwrap();
+    assert_eq!(nav_res.get_bool("rendered"), Some(false));
+    assert!(nav_res
+        .get_str("js_error")
+        .unwrap_or("")
+        .contains("boom"));
+    let warnings = nav_res.get("warnings").unwrap().as_array().unwrap();
+    assert!(warnings.iter().any(|w| w.as_str() == Some("js_execution_failed")));
+    assert!(warnings.iter().any(|w| w.as_str() == Some("empty_body")));
+
+    let mut oom_cfg = SessionConfig::for_profile(RuntimeProfile::Compat);
+    oom_cfg.js_memory_limit_mb = 2;
+    oom_cfg.js_memory_max_mb = 16;
+    let mut oom_sess = BrowserSession::new(oom_cfg);
+    // Allocates ~3 MiB of strings: fails at 2 MiB, auto-escalates to 4 MiB and renders.
+    oom_sess
+        .navigate("data:text/html,<p id='r'></p><script>const arr=[];for(let i=0;i<3000;i++){arr.push('x'.repeat(1024));}document.getElementById('r').textContent='ESC_'+arr.length;</script>")
+        .unwrap();
+    assert!(oom_sess.stats().js_memory_escalated);
+    assert!(oom_sess.stats().js_memory_limit_mb >= 4);
+    assert!(oom_sess.text().contains("ESC_3000"));
 
     let mut privacy = BrowserSession::new(SessionConfig::for_profile(RuntimeProfile::Privacy));
     privacy

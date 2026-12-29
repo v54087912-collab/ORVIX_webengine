@@ -1,6 +1,6 @@
 # ORVIX
 
-> ORVIX is an ultra-fast, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies. 3.08 MiB binary, 5.5 MiB RSS in AI mode, zero-key web search (`orvix search`), built-in self-updater, sandboxed QuickJS-ng, and a 19-tool MCP server.
+> ORVIX is an ultra-fast, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies. 3.08 MiB binary, 5.5 MiB RSS in AI mode, zero-key web search (`orvix search`), built-in self-updater, sandboxed QuickJS-ng (64 MiB soft cap with OOM auto-escalation up to 256 MiB / 128 MiB Android, 8 s timeout), and a 20-tool MCP server.
 
 ## One-Line Install
 - Linux / Android Termux: `curl -fsSL https://orvixweb.pages.dev/install.sh | sh`
@@ -31,7 +31,7 @@
   `orvix shot https://example.org out.png --viewport 1280x720`
 - Zero-key web search (DuckDuckGo HTML default, optional `--search-url` SearXNG JSON):
   `orvix search "rust web engine" --limit 15`
-- MCP server (19 tools for Claude Code, Cursor, Codex):
+- MCP server (20 tools incl. smart `navigate`, `extract_data`, blank-page `screenshot` detection for Claude Code, Cursor, Codex):
   `orvix mcp`
 
 ## Key Benchmarks (Verified)

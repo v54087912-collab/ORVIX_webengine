@@ -327,6 +327,8 @@ fn short_subcommands_selector_chunk_js_auto_and_crawl() {
     );
     let doc_stdout = String::from_utf8_lossy(&doc_out.stdout);
     assert!(doc_stdout.contains("ALL CHECKS PASSED"));
+    assert!(doc_stdout.contains("SPA APIs:"), "{}", doc_stdout);
+    assert!(doc_stdout.contains("Error diag:"), "{}", doc_stdout);
 
     // 8. `--min-words` skips thin stub pages cleanly.
     let thin_out = Command::new(bin)

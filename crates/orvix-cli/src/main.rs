@@ -84,6 +84,7 @@ fn build_session_full(
     cfg.enable_js = enable_js;
     cfg.skip_css_cascade = opts.profile == args::RuntimeProfile::Ai && !opts.fetch_css && !enable_js;
     cfg.js_memory_limit_mb = opts.js_mem_mb;
+    cfg.js_memory_max_mb = opts.js_mem_max_mb.max(opts.js_mem_mb);
     cfg.js_timeout_ms = opts.js_timeout_ms;
 
     let mut session = BrowserSession::new(cfg);
@@ -382,23 +383,59 @@ fn run_doctor() -> Result<(), String> {
         return Err("DOM/AI self-check failed".to_string());
     }
 
-    // 2. Check sandboxed QuickJS-ng runtime
+    // 2. Check sandboxed QuickJS-ng runtime + core SPA Web APIs
     let mut js_cfg = SessionConfig::for_profile(args::RuntimeProfile::Compat);
     js_cfg.keep_history = false;
+    let default_mem = js_cfg.js_memory_limit_mb;
+    let max_mem = js_cfg.js_memory_max_mb;
+    let default_timeout = js_cfg.js_timeout_ms;
     let mut js = BrowserSession::new(js_cfg);
-    js.navigate("data:text/html,<p id='x'></p><script>document.getElementById('x').textContent='JS_OK';</script>")
+    js.navigate("data:text/html,<p id='x'></p><div id='host'></div><script>const p=document.getElementById('x');localStorage.setItem('ovx','1');const sr=document.getElementById('host').attachShadow({mode:'open'});let obs=false;new MutationObserver(()=>{obs=true;}).observe(p,{childList:true});Promise.resolve().then(()=>{p.textContent='JS_OK';});requestAnimationFrame(()=>{const ok=localStorage.getItem('ovx')==='1'&&!!sr&&obs;p.textContent=ok?'SPA_OK':'SPA_PARTIAL';});</script>")
         .map_err(|e| format!("QuickJS check failed: {}", e))?;
-    let js_ok = js
+    let _ = js.wait_timers(100);
+    let snap_text = js
         .snapshot
         .as_ref()
-        .map(|s| s.text.contains("JS_OK"))
-        .unwrap_or(false);
+        .map(|s| s.text.clone())
+        .unwrap_or_default();
+    let js_ok = snap_text.contains("SPA_OK") || snap_text.contains("JS_OK");
     println!(
-        "  QuickJS-ng:  {}",
-        if js_ok { "[PASS]" } else { "[FAIL]" }
+        "  QuickJS-ng:  {} (mem {}MB/{}MB auto, timeout {}ms)",
+        if js_ok { "[PASS]" } else { "[FAIL]" },
+        default_mem,
+        max_mem,
+        default_timeout
     );
     if !js_ok {
         return Err("QuickJS-ng self-check failed".to_string());
+    }
+    println!(
+        "  SPA APIs:    {} (Promise/MutationObserver/rAF/localStorage/ShadowDOM)",
+        if snap_text.contains("SPA_OK") {
+            "[PASS]"
+        } else {
+            "[WARN]"
+        }
+    );
+
+    // 3. Verify JS error surfacing (must not silently hide script failures)
+    let mut err_cfg = SessionConfig::for_profile(args::RuntimeProfile::Compat);
+    err_cfg.keep_history = false;
+    let mut err_sess = BrowserSession::new(err_cfg);
+    let _ = err_sess.navigate("data:text/html,<script>throw new Error('doctor_probe');</script>");
+    let (rendered, warnings, js_err) = err_sess.navigation_warnings();
+    let err_surfaced = !rendered
+        && js_err
+            .as_deref()
+            .map(|e| e.contains("doctor_probe"))
+            .unwrap_or(false)
+        && warnings.iter().any(|w| w == "js_execution_failed");
+    println!(
+        "  Error diag:  {}",
+        if err_surfaced { "[PASS]" } else { "[FAIL]" }
+    );
+    if !err_surfaced {
+        return Err("JS error diagnostics self-check failed".to_string());
     }
 
     println!("  Visual feat: {}", if cfg!(feature = "visual") { "ON" } else { "OFF" });
