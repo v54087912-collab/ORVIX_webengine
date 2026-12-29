@@ -10,7 +10,8 @@ use orvix_dom::{
     apply_styles_subtree, apply_styles_with_compiled, build_form_submission,
     build_snapshot_with_options, compile_stylesheet, extract_links_only, extract_selector_content,
     extract_structured_data, format_agent_snapshot, is_spa_shell, parse_html, resolve_url,
-    set_input_value, CompiledStylesheet, Document, ExtractOptions, NodeId, NodeKind, PageSnapshot,
+    set_input_value, CompiledStylesheet, Document, ExtractMode, ExtractOptions, NodeId, NodeKind,
+    PageSnapshot,
 };
 use orvix_js::{JsConfig, JsError, JsRuntime, JsStats};
 use orvix_layout::{draw_chrome_bar, render_layout, LayoutResult};
@@ -64,6 +65,7 @@ pub struct SessionConfig {
     pub skip_css_cascade: bool,
     pub main_only: bool,
     pub skip_interactive: bool,
+    pub extract_mode: ExtractMode,
     pub keep_history: bool,
     pub build_snapshot_on_nav: bool,
     pub enable_js: bool,
@@ -93,6 +95,7 @@ impl Default for SessionConfig {
             skip_css_cascade: false,
             main_only: false,
             skip_interactive: false,
+            extract_mode: ExtractMode::Both,
             keep_history: true,
             build_snapshot_on_nav: true,
             enable_js: false,
@@ -125,6 +128,7 @@ impl SessionConfig {
             skip_css_cascade: profile == RuntimeProfile::Ai,
             main_only: profile == RuntimeProfile::Ai,
             skip_interactive: profile == RuntimeProfile::Ai,
+            extract_mode: ExtractMode::Both,
             keep_history: true,
             build_snapshot_on_nav: true,
             enable_js: profile.default_enable_js(),
@@ -453,6 +457,7 @@ pub struct BrowserSession {
     pub styles_skipped: bool,
     pub main_only: bool,
     pub skip_interactive: bool,
+    pub extract_mode: ExtractMode,
     pub keep_history: bool,
     pub build_snapshot_on_nav: bool,
     pub stylesheets_loaded: usize,
@@ -473,6 +478,7 @@ impl BrowserSession {
         let skip_css_cascade = config.skip_css_cascade && !fetch_stylesheets && !config.enable_js;
         let main_only = config.main_only;
         let skip_interactive = config.skip_interactive;
+        let extract_mode = config.extract_mode;
         let keep_history = config.keep_history;
         let build_snapshot_on_nav = config.build_snapshot_on_nav;
         let js_enabled = config.enable_js;
@@ -504,6 +510,7 @@ impl BrowserSession {
             styles_skipped: false,
             main_only,
             skip_interactive,
+            extract_mode,
             keep_history,
             build_snapshot_on_nav,
             stylesheets_loaded: 0,
@@ -543,6 +550,7 @@ impl BrowserSession {
                 ExtractOptions {
                     main_only: self.main_only,
                     skip_interactive: self.skip_interactive,
+                    mode: self.extract_mode,
                 },
             ));
         }
@@ -581,6 +589,7 @@ impl BrowserSession {
             ExtractOptions {
                 main_only: self.main_only,
                 skip_interactive: true,
+                mode: ExtractMode::Both,
             },
         )
     }
@@ -1369,6 +1378,7 @@ impl BrowserSession {
                 ExtractOptions {
                     main_only: self.main_only,
                     skip_interactive: self.skip_interactive,
+                    mode: self.extract_mode,
                 },
             ))
         } else {
@@ -1639,6 +1649,7 @@ impl BrowserSession {
                 ExtractOptions {
                     main_only: self.main_only,
                     skip_interactive: self.skip_interactive,
+                    mode: self.extract_mode,
                 },
             ));
         }

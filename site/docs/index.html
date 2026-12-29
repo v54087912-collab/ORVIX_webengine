@@ -225,6 +225,10 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
             <tr><td><code>--retries &lt;N&gt;</code></td><td><code>0</code></td><td>Exponential backoff retries (<code>0..=10</code>)</td></tr>
             <tr><td><code>--delay-ms &lt;ms&gt;</code></td><td><code>0</code></td><td>Polite per-worker delay between fetches</td></tr>
             <tr><td><code>--out-dir &lt;dir&gt;</code></td><td>none</td><td>Save each page as <code>.md</code> + <code>index.jsonl</code></td></tr>
+            <tr><td><code>--cache-dir &lt;dir&gt;</code></td><td>none</td><td>Disk cache for repeat scrapes (&lt;1 ms hit)</td></tr>
+            <tr><td><code>--cache-ttl &lt;secs&gt;</code></td><td><code>3600</code></td><td>Disk cache expiry time in seconds</td></tr>
+            <tr><td><code>--min-words &lt;N&gt;</code></td><td><code>0</code></td><td>Skip thin stub pages below N words</td></tr>
+            <tr><td><code>--dedup-blocks</code></td><td>off</td><td>Strip repeated markdown blocks on 3+ crawled pages</td></tr>
             <tr><td><code>--progress</code></td><td>off</td><td>Live <code>pages/s | ok/err | RSS</code> on stderr</td></tr>
             <tr><td><code>-j, --jobs &lt;N&gt;</code></td><td><code>1</code></td><td>Parallel workers (<code>1..=64</code>)</td></tr>
             <tr><td><code>--js</code> / <code>--js-auto</code> / <code>--no-js</code></td><td>profile</td><td>Force JS, SPA-only adaptive JS, or disable JS</td></tr>
@@ -272,6 +276,10 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
       </ul>
 
       <h2 id="faqs">FAQs &amp; Troubleshooting</h2>
+      <h3>How do I run a quick health check?</h3>
+      <p>Run <code>orvix doctor</code> to verify OS/arch, real RSS telemetry (Linux + Windows), DOM/AI single-pass mode, and QuickJS-ng execution.</p>
+      <h3>Python or Node.js SDK?</h3>
+      <p>Use the zero-dependency wrappers <code>sdk/orvix.py</code> (Python) and <code>sdk/orvix.mjs</code> (Node/Bun/Deno) to call <code>get</code>, <code>data</code>, <code>batch</code>, <code>crawl</code>, <code>sitemap</code>, <code>shot</code>, and <code>doctor</code> cleanly.</p>
       <h3>A site returns empty content in <code>orvix get</code></h3>
       <p>It is likely a client-rendered SPA. Re-run with <code>--js-auto</code> (or <code>--js</code>) and check <code>"spa_shell": true</code> in <code>orvix data</code>.</p>
       <h3>Wikipedia or GitHub uses high RAM with <code>--css</code></h3>

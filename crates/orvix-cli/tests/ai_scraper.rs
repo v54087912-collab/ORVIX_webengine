@@ -59,7 +59,17 @@ fn start_test_server() -> (String, Arc<AtomicBool>, thread::JoinHandle<()>) {
                         "/page2.html" => (
                             "200 OK",
                             "text/html",
-                            "<!doctype html><html><head><title>Page 2</title></head><body><main><h1>Second Page</h1><p>Content reached via BFS crawl link.</p></main></body></html>",
+                            "<!doctype html><html><head><title>Page 2</title></head><body><main><h1>Second Page</h1><p>Content reached via BFS crawl link.</p><p>Repeated promo banner across all crawled documentation pages here.</p></main></body></html>",
+                        ),
+                        "/page3.html" => (
+                            "200 OK",
+                            "text/html",
+                            "<!doctype html><html><head><title>Page 3</title></head><body><main><h1>Third Page</h1><p>Unique third page body content.</p><p>Repeated promo banner across all crawled documentation pages here.</p></main></body></html>",
+                        ),
+                        "/page4.html" => (
+                            "200 OK",
+                            "text/html",
+                            "<!doctype html><html><head><title>Page 4</title></head><body><main><h1>Fourth Page</h1><p>Unique fourth page body content.</p><p>Repeated promo banner across all crawled documentation pages here.</p></main></body></html>",
                         ),
                         "/skip-me.html" => (
                             "200 OK",
@@ -325,6 +335,42 @@ fn short_subcommands_selector_chunk_js_auto_and_crawl() {
         .expect("run get --min-words");
     assert!(thin_out.status.success());
     assert!(thin_out.stdout.is_empty(), "expected thin page to be filtered out");
+
+    // 8b. `--dedup-blocks`: repeated banner kept on first 2 pages, stripped on 3rd.
+    let mut dd_child = Command::new(bin)
+        .args([
+            "--profile",
+            "ai",
+            "--dump",
+            "jsonl",
+            "--stdin",
+            "--dedup-blocks",
+            "-j",
+            "1",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn dedup-blocks");
+    {
+        let stdin = dd_child.stdin.as_mut().expect("stdin");
+        writeln!(stdin, "{base}/page2.html").unwrap();
+        writeln!(stdin, "{base}/page3.html").unwrap();
+        writeln!(stdin, "{base}/page4.html").unwrap();
+    }
+    let dd_out = dd_child.wait_with_output().expect("wait dedup-blocks");
+    assert!(dd_out.status.success());
+    let dd_lines: Vec<&str> = std::str::from_utf8(&dd_out.stdout)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    assert_eq!(dd_lines.len(), 3);
+    let banner = "Repeated promo banner across all crawled documentation pages here.";
+    assert!(dd_lines[0].contains(banner));
+    assert!(dd_lines[1].contains(banner));
+    assert!(!dd_lines[2].contains(banner), "3rd page should strip repeated block");
 
     // 9. `--cache-dir` caches output and serves even after server stops.
     let cache_dir = std::env::temp_dir().join(format!(

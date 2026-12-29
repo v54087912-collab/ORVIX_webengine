@@ -210,6 +210,15 @@ pub fn encode_form_fields(fields: &[(String, String)]) -> String {
         .join("&")
 }
 
+/// Controls which text buffers [`build_snapshot_with_options`] populates.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum ExtractMode {
+    #[default]
+    Both,
+    MarkdownOnly,
+    TextOnly,
+}
+
 /// Options controlling DOM-to-snapshot extraction for AI/scraping workflows.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExtractOptions {
@@ -218,6 +227,8 @@ pub struct ExtractOptions {
     pub main_only: bool,
     /// Skip allocating interactive `ElementRef` and `FormInfo` vectors (AI scraping fast path).
     pub skip_interactive: bool,
+    /// Skip building unused `text` or `markdown` buffer in single-output modes.
+    pub mode: ExtractMode,
 }
 
 /// Zero-JS structured metadata extracted directly from HTML tags.
@@ -259,6 +270,8 @@ pub fn build_snapshot_with_options(
     let mut links = Vec::new();
     let mut list_stack: Vec<ListKind> = Vec::new();
     let mut form_stack: Vec<NodeId> = Vec::new();
+    let emit_text = matches!(options.mode, ExtractMode::Both | ExtractMode::TextOnly);
+    let emit_md = matches!(options.mode, ExtractMode::Both | ExtractMode::MarkdownOnly);
     let mut ctx = ExtractCtx {
         doc,
         base_url: &effective_base,
@@ -272,6 +285,8 @@ pub fn build_snapshot_with_options(
         in_pre: false,
         main_only: options.main_only,
         skip_interactive: options.skip_interactive,
+        emit_text,
+        emit_md,
     };
 
     extract_node(&mut ctx, root_id);
@@ -285,8 +300,8 @@ pub fn build_snapshot_with_options(
     PageSnapshot {
         url: base_url.to_string(),
         title,
-        text: clean_multiline(&text_buf),
-        markdown: clean_multiline(&md_buf),
+        text: if emit_text { clean_multiline(&text_buf) } else { String::new() },
+        markdown: if emit_md { clean_multiline(&md_buf) } else { String::new() },
         elements,
         links,
         forms,
@@ -516,6 +531,39 @@ pub fn extract_links_only(
     links
 }
 
+/// Strips repeated Markdown paragraphs/blocks seen across multiple crawled pages.
+/// Blocks shorter than `min_chars` are preserved so short headings/tokens are never dropped.
+pub fn strip_repeated_blocks(
+    md: &str,
+    seen: &mut std::collections::HashMap<u64, usize>,
+    min_chars: usize,
+    threshold: usize,
+) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    for block in md.split("\n\n") {
+        let trimmed = block.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.chars().count() < min_chars {
+            kept.push(trimmed);
+            continue;
+        }
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in trimmed.bytes() {
+            let norm = if b.is_ascii_whitespace() { b' ' } else { b.to_ascii_lowercase() };
+            h ^= norm as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let count = seen.entry(h).or_insert(0);
+        *count += 1;
+        if *count <= threshold {
+            kept.push(trimmed);
+        }
+    }
+    kept.join("\n\n")
+}
+
 /// Extracts clean `(text, markdown)` exclusively from elements matching `selector`.
 pub fn extract_selector_content(
     doc: &Document,
@@ -550,10 +598,12 @@ pub fn extract_selector_content(
         in_pre: false,
         main_only: options.main_only,
         skip_interactive: true,
+        emit_text: matches!(options.mode, ExtractMode::Both | ExtractMode::TextOnly),
+        emit_md: matches!(options.mode, ExtractMode::Both | ExtractMode::MarkdownOnly),
     };
     for node_id in matches {
-        ensure_blank_line(ctx.text);
-        ensure_blank_line(ctx.md);
+        if ctx.emit_text { ensure_blank_line(ctx.text); }
+        if ctx.emit_md { ensure_blank_line(ctx.md); }
         extract_node(&mut ctx, node_id);
     }
     (clean_multiline(&text_buf), clean_multiline(&md_buf))
@@ -807,6 +857,8 @@ struct ExtractCtx<'a> {
     in_pre: bool,
     main_only: bool,
     skip_interactive: bool,
+    emit_text: bool,
+    emit_md: bool,
 }
 
 fn is_hidden_node(doc: &Document, id: NodeId) -> bool {
@@ -871,11 +923,11 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
         }
         NodeKind::Text(t) => {
             if ctx.in_pre {
-                ctx.text.push_str(t);
-                ctx.md.push_str(t);
+                if ctx.emit_text { ctx.text.push_str(t); }
+                if ctx.emit_md { ctx.md.push_str(t); }
             } else {
-                append_inline_text(ctx.text, t);
-                append_inline_text(ctx.md, t);
+                if ctx.emit_text { append_inline_text(ctx.text, t); }
+                if ctx.emit_md { append_inline_text(ctx.md, t); }
             }
         }
         NodeKind::Comment(_) => {}
@@ -887,63 +939,63 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
 
             match tag {
                 "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                    ensure_blank_line(ctx.text);
-                    ensure_blank_line(ctx.md);
-                    let level = tag.as_bytes()[1].saturating_sub(b'0') as usize;
-                    for _ in 0..level {
-                        ctx.md.push('#');
+                    if ctx.emit_text { ensure_blank_line(ctx.text); }
+                    if ctx.emit_md {
+                        ensure_blank_line(ctx.md);
+                        let level = tag.as_bytes()[1].saturating_sub(b'0') as usize;
+                        for _ in 0..level {
+                            ctx.md.push('#');
+                        }
+                        ctx.md.push(' ');
                     }
-                    ctx.md.push(' ');
                     for &c in children {
                         extract_node(ctx, c);
                     }
-                    ensure_newline(ctx.text);
-                    ensure_blank_line(ctx.md);
+                    if ctx.emit_text { ensure_newline(ctx.text); }
+                    if ctx.emit_md { ensure_blank_line(ctx.md); }
                 }
                 "br" => {
-                    ctx.text.push('\n');
-                    ctx.md.push('\n');
+                    if ctx.emit_text { ctx.text.push('\n'); }
+                    if ctx.emit_md { ctx.md.push('\n'); }
                 }
                 "hr" => {
-                    ensure_blank_line(ctx.text);
-                    ensure_blank_line(ctx.md);
-                    ctx.text.push_str("---\n");
-                    ctx.md.push_str("---\n\n");
+                    if ctx.emit_text { ensure_blank_line(ctx.text); ctx.text.push_str("---\n"); }
+                    if ctx.emit_md { ensure_blank_line(ctx.md); ctx.md.push_str("---\n\n"); }
                 }
                 "p" => {
-                    ensure_blank_line(ctx.text);
-                    ensure_blank_line(ctx.md);
+                    if ctx.emit_text { ensure_blank_line(ctx.text); }
+                    if ctx.emit_md { ensure_blank_line(ctx.md); }
                     for &c in children {
                         extract_node(ctx, c);
                     }
-                    ensure_blank_line(ctx.text);
-                    ensure_blank_line(ctx.md);
+                    if ctx.emit_text { ensure_blank_line(ctx.text); }
+                    if ctx.emit_md { ensure_blank_line(ctx.md); }
                 }
                 "ul" => {
-                    ensure_newline(ctx.text);
-                    ensure_newline(ctx.md);
+                    if ctx.emit_text { ensure_newline(ctx.text); }
+                    if ctx.emit_md { ensure_newline(ctx.md); }
                     ctx.list_stack.push(ListKind::Unordered);
                     for &c in children {
                         extract_node(ctx, c);
                     }
                     ctx.list_stack.pop();
-                    ensure_blank_line(ctx.text);
-                    ensure_blank_line(ctx.md);
+                    if ctx.emit_text { ensure_blank_line(ctx.text); }
+                    if ctx.emit_md { ensure_blank_line(ctx.md); }
                 }
                 "ol" => {
-                    ensure_newline(ctx.text);
-                    ensure_newline(ctx.md);
+                    if ctx.emit_text { ensure_newline(ctx.text); }
+                    if ctx.emit_md { ensure_newline(ctx.md); }
                     ctx.list_stack.push(ListKind::Ordered(1));
                     for &c in children {
                         extract_node(ctx, c);
                     }
                     ctx.list_stack.pop();
-                    ensure_blank_line(ctx.text);
-                    ensure_blank_line(ctx.md);
+                    if ctx.emit_text { ensure_blank_line(ctx.text); }
+                    if ctx.emit_md { ensure_blank_line(ctx.md); }
                 }
                 "li" => {
-                    ensure_newline(ctx.text);
-                    ensure_newline(ctx.md);
+                    if ctx.emit_text { ensure_newline(ctx.text); }
+                    if ctx.emit_md { ensure_newline(ctx.md); }
                     let indent = "  ".repeat(ctx.list_stack.len().saturating_sub(1));
                     let bullet = match ctx.list_stack.last_mut() {
                         Some(ListKind::Ordered(n)) => {
@@ -953,54 +1005,64 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
                         }
                         _ => "- ".to_string(),
                     };
-                    ctx.text.push_str(&indent);
-                    ctx.text.push_str(&bullet);
-                    ctx.md.push_str(&indent);
-                    ctx.md.push_str(&bullet);
+                    if ctx.emit_text {
+                        ctx.text.push_str(&indent);
+                        ctx.text.push_str(&bullet);
+                    }
+                    if ctx.emit_md {
+                        ctx.md.push_str(&indent);
+                        ctx.md.push_str(&bullet);
+                    }
                     for &c in children {
                         extract_node(ctx, c);
                     }
-                    ensure_newline(ctx.text);
-                    ensure_newline(ctx.md);
+                    if ctx.emit_text { ensure_newline(ctx.text); }
+                    if ctx.emit_md { ensure_newline(ctx.md); }
                 }
                 "blockquote" => {
-                    ensure_blank_line(ctx.text);
-                    ensure_blank_line(ctx.md);
+                    if ctx.emit_text { ensure_blank_line(ctx.text); }
+                    if ctx.emit_md { ensure_blank_line(ctx.md); }
                     ctx.blockquote_depth += 1;
-                    for _ in 0..ctx.blockquote_depth {
-                        ctx.md.push_str("> ");
+                    if ctx.emit_md {
+                        for _ in 0..ctx.blockquote_depth {
+                            ctx.md.push_str("> ");
+                        }
                     }
                     for &c in children {
                         extract_node(ctx, c);
                     }
                     ctx.blockquote_depth -= 1;
-                    ensure_blank_line(ctx.text);
-                    ensure_blank_line(ctx.md);
+                    if ctx.emit_text { ensure_blank_line(ctx.text); }
+                    if ctx.emit_md { ensure_blank_line(ctx.md); }
                 }
                 "pre" => {
-                    ensure_blank_line(ctx.text);
-                    ensure_blank_line(ctx.md);
-                    ctx.md.push_str("```\n");
+                    if ctx.emit_text { ensure_blank_line(ctx.text); }
+                    if ctx.emit_md {
+                        ensure_blank_line(ctx.md);
+                        ctx.md.push_str("```\n");
+                    }
                     let prev_pre = ctx.in_pre;
                     ctx.in_pre = true;
                     for &c in children {
                         extract_node(ctx, c);
                     }
                     ctx.in_pre = prev_pre;
-                    ensure_newline(ctx.text);
-                    ensure_newline(ctx.md);
-                    ctx.md.push_str("```\n\n");
+                    if ctx.emit_text { ensure_newline(ctx.text); }
+                    if ctx.emit_md {
+                        ensure_newline(ctx.md);
+                        ctx.md.push_str("```\n\n");
+                    }
                 }
                 "form" => {
-                    ensure_newline(ctx.text);
-                    ensure_newline(ctx.md);
+                    if ctx.emit_text { ensure_newline(ctx.text); }
+                    if ctx.emit_md { ensure_newline(ctx.md); }
                     ctx.form_stack.push(id);
                     for &c in children {
                         extract_node(ctx, c);
                     }
                     ctx.form_stack.pop();
-                    ensure_newline(ctx.text);
-                    ensure_newline(ctx.md);
+                    if ctx.emit_text { ensure_newline(ctx.text); }
+                    if ctx.emit_md { ensure_newline(ctx.md); }
                 }
                 "a" => {
                     let href_raw = ctx.doc.attr(id, "href");
@@ -1040,12 +1102,14 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
                         } else {
                             display_text.as_str()
                         };
-                        append_inline_text(ctx.text, &link_text);
-                        ctx.md.push('[');
-                        ctx.md.push_str(md_label);
-                        ctx.md.push_str("](");
-                        ctx.md.push_str(&resolved);
-                        ctx.md.push(')');
+                        if ctx.emit_text { append_inline_text(ctx.text, &link_text); }
+                        if ctx.emit_md {
+                            ctx.md.push('[');
+                            ctx.md.push_str(md_label);
+                            ctx.md.push_str("](");
+                            ctx.md.push_str(&resolved);
+                            ctx.md.push(')');
+                        }
                     } else {
                         for &c in children {
                             extract_node(ctx, c);
@@ -1085,8 +1149,8 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
                         });
                     }
                     if !label.is_empty() {
-                        append_inline_text(ctx.text, &label);
-                        append_inline_text(ctx.md, &label);
+                        if ctx.emit_text { append_inline_text(ctx.text, &label); }
+                        if ctx.emit_md { append_inline_text(ctx.md, &label); }
                     }
                 }
                 "input" => {
@@ -1137,8 +1201,8 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
                         });
                     }
                     if role == "button" && !label.is_empty() {
-                        append_inline_text(ctx.text, &label);
-                        append_inline_text(ctx.md, &label);
+                        if ctx.emit_text { append_inline_text(ctx.text, &label); }
+                        if ctx.emit_md { append_inline_text(ctx.md, &label); }
                     }
                 }
                 "textarea" => {
@@ -1221,10 +1285,10 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
                     for &c in children {
                         extract_node(ctx, c);
                     }
-                    if !ctx.text.ends_with('\t') && !ctx.text.ends_with('\n') && !ctx.text.is_empty() {
+                    if ctx.emit_text && !ctx.text.ends_with('\t') && !ctx.text.ends_with('\n') && !ctx.text.is_empty() {
                         ctx.text.push(' ');
                     }
-                    if !ctx.md.ends_with(' ') && !ctx.md.ends_with('\n') && !ctx.md.is_empty() {
+                    if ctx.emit_md && !ctx.md.ends_with(' ') && !ctx.md.ends_with('\n') && !ctx.md.is_empty() {
                         ctx.md.push(' ');
                     }
                 }
@@ -1242,15 +1306,15 @@ fn extract_node(ctx: &mut ExtractCtx<'_>, id: NodeId) {
                             | Display::TableCaption
                     ) || is_semantic_block(tag);
                     if is_block {
-                        ensure_newline(ctx.text);
-                        ensure_newline(ctx.md);
+                        if ctx.emit_text { ensure_newline(ctx.text); }
+                        if ctx.emit_md { ensure_newline(ctx.md); }
                     }
                     for &c in children {
                         extract_node(ctx, c);
                     }
                     if is_block {
-                        ensure_newline(ctx.text);
-                        ensure_newline(ctx.md);
+                        if ctx.emit_text { ensure_newline(ctx.text); }
+                        if ctx.emit_md { ensure_newline(ctx.md); }
                     }
                 }
             }
@@ -1922,6 +1986,7 @@ mod tests {
             ExtractOptions {
                 main_only: true,
                 skip_interactive: false,
+                mode: ExtractMode::Both,
             },
         );
         assert!(snap.markdown.contains("Real Article"));
@@ -2049,6 +2114,7 @@ mod tests {
             ExtractOptions {
                 main_only: false,
                 skip_interactive: true,
+                mode: ExtractMode::Both,
             },
         );
         assert!(snap.elements.is_empty(), "expected no ElementRefs when skip_interactive=true");
@@ -2056,5 +2122,35 @@ mod tests {
         assert_eq!(snap.links.len(), 1);
         assert_eq!(snap.links[0].1, "https://example.org/page");
         assert!(snap.markdown.contains("[Read More](https://example.org/page)"));
+    }
+
+    #[test]
+    fn markdown_only_skips_text_and_strip_repeated_blocks() {
+        let doc = parse_html(
+            r#"<html><body><h1>Title</h1><p>Hello world paragraph.</p><a href="/x">Link</a></body></html>"#,
+        );
+        let md_only = build_snapshot_with_options(
+            &doc,
+            "https://example.org/",
+            ExtractOptions {
+                main_only: false,
+                skip_interactive: true,
+                mode: ExtractMode::MarkdownOnly,
+            },
+        );
+        assert!(md_only.text.is_empty());
+        assert!(md_only.markdown.contains("# Title"));
+        assert!(md_only.markdown.contains("[Link](https://example.org/x)"));
+
+        let mut seen = std::collections::HashMap::new();
+        let repeated = "This is a repeated promotional banner across many pages.";
+        let p1 = format!("# Page 1\n\n{repeated}\n\nUnique one body text.");
+        let p2 = format!("# Page 2\n\n{repeated}\n\nUnique two body text.");
+        let p3 = format!("# Page 3\n\n{repeated}\n\nUnique three body text.");
+        assert!(strip_repeated_blocks(&p1, &mut seen, 24, 2).contains(repeated));
+        assert!(strip_repeated_blocks(&p2, &mut seen, 24, 2).contains(repeated));
+        let cleaned = strip_repeated_blocks(&p3, &mut seen, 24, 2);
+        assert!(!cleaned.contains(repeated), "3rd occurrence should be stripped");
+        assert!(cleaned.contains("Unique three body text."));
     }
 }

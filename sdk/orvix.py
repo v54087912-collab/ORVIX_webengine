@@ -51,6 +51,7 @@ class Orvix:
         retries: int = 0,
         delay_ms: int = 0,
         min_words: int = 0,
+        dedup_blocks: bool = False,
         full: bool = False,
     ) -> list[str]:
         flags: list[str] = []
@@ -76,6 +77,8 @@ class Orvix:
             flags.extend(["--delay-ms", str(delay_ms)])
         if min_words > 0:
             flags.extend(["--min-words", str(min_words)])
+        if dedup_blocks:
+            flags.append("--dedup-blocks")
         if full:
             flags.append("--full")
         return flags

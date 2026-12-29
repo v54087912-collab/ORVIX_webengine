@@ -96,6 +96,7 @@ pub struct Options {
     pub min_words: usize,
     pub read_stdin: bool,
     pub dedup: bool,
+    pub dedup_blocks: bool,
     pub keep_going: bool,
     pub viewport_w: u32,
     pub viewport_h: u32,
@@ -146,6 +147,7 @@ impl Options {
             min_words: 0,
             read_stdin: false,
             dedup: false,
+            dedup_blocks: false,
             keep_going: false,
             viewport_w: DEFAULT_VIEWPORT_W,
             viewport_h: DEFAULT_VIEWPORT_H,
@@ -260,6 +262,7 @@ where
             "--full" => main_only_override = Some(false),
             "--stdin" => opts.read_stdin = true,
             "--dedup" => opts.dedup = true,
+            "--dedup-blocks" => opts.dedup_blocks = true,
             "--keep-going" => opts.keep_going = true,
             "--max-chars" => {
                 let val = args
@@ -988,6 +991,7 @@ MODES:
                            text|markdown|json|agent|links|data|jsonl
   --stdin                  Read additional URLs line-by-line from stdin (streaming crawl)
   --dedup                  Skip duplicate URLs during multi-URL / --stdin crawls
+  --dedup-blocks           Strip repeated markdown blocks seen on 3+ crawled pages
   --keep-going             Continue crawling remaining URLs if one fails (default in jsonl)
   --only-main              Strip nav/footer/aside boilerplate; prefer <main>/<article>
   --full                   Disable boilerplate stripping (overrides --profile ai default)
@@ -1652,5 +1656,11 @@ mod tests {
         assert!(parse_args(["doctor", "extra"]).is_err());
         assert!(parse_args(["get", "https://x", "--cache-dir", ""]).is_err());
         assert!(parse_args(["get", "https://x", "--min-words", "abc"]).is_err());
+    }
+
+    #[test]
+    fn parse_dedup_blocks_flag() {
+        let cfg = parse_args(["crawl", "https://example.org", "--dedup-blocks"]).unwrap();
+        assert!(cfg.options.dedup_blocks);
     }
 }

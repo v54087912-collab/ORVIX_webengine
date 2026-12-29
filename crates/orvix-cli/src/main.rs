@@ -6,7 +6,7 @@ mod interactive;
 mod render;
 mod term;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, Write};
@@ -22,7 +22,7 @@ use args::{parse_args, usage_text, Mode, Options};
 use orvix_agent::{
     read_rss_kb, run_http_server, run_mcp_stdio_loop, run_stdio_loop, BrowserSession, SessionConfig,
 };
-use orvix_dom::extract_sitemap_urls;
+use orvix_dom::{extract_sitemap_urls, strip_repeated_blocks, ExtractMode};
 use interactive::run_interactive;
 use render::{
     format_dump_with_options, format_jsonl_error, format_stats, save_screenshot, DumpOptions,
@@ -43,10 +43,35 @@ fn build_session_with_options(
     keep_history: bool,
     enable_js: bool,
 ) -> Result<BrowserSession, String> {
+    build_session_full(opts, keep_history, enable_js, ExtractMode::Both)
+}
+
+fn build_session_for_format(
+    opts: &Options,
+    format: args::DumpFormat,
+    enable_js: bool,
+) -> Result<BrowserSession, String> {
+    let mode = match format {
+        args::DumpFormat::Markdown | args::DumpFormat::Data | args::DumpFormat::Jsonl => {
+            ExtractMode::MarkdownOnly
+        }
+        args::DumpFormat::Text => ExtractMode::TextOnly,
+        _ => ExtractMode::Both,
+    };
+    build_session_full(opts, false, enable_js, mode)
+}
+
+fn build_session_full(
+    opts: &Options,
+    keep_history: bool,
+    enable_js: bool,
+    extract_mode: ExtractMode,
+) -> Result<BrowserSession, String> {
     let mut cfg = SessionConfig::for_profile(opts.profile);
     cfg.viewport = (opts.viewport_w, opts.viewport_h);
     cfg.fetch_stylesheets = opts.fetch_css;
     cfg.main_only = opts.main_only;
+    cfg.extract_mode = extract_mode;
     cfg.keep_history = keep_history;
     cfg.allow_http = opts.allow_http;
     cfg.https_only = !opts.allow_http;
@@ -105,7 +130,7 @@ fn run() -> Result<(), String> {
             }
             let keep_going = cfg.options.keep_going || format == args::DumpFormat::Jsonl;
             if urls.len() == 1 && !cfg.options.read_stdin {
-                let mut session = build_session_with_history(&cfg.options, false)?;
+                let mut session = build_session_for_format(&cfg.options, format, cfg.options.enable_js)?;
                 let mut js_fallback: Option<BrowserSession> = None;
                 let url = &urls[0];
                 let chunk = process_one_url(
@@ -369,10 +394,34 @@ fn meets_min_words(session: &BrowserSession, opts: &Options, format: args::DumpF
         None => session
             .snapshot
             .as_ref()
-            .map(|s| s.text.clone())
+            .map(|s| {
+                if !s.text.is_empty() {
+                    s.text.clone()
+                } else {
+                    s.markdown.clone()
+                }
+            })
             .unwrap_or_default(),
     };
     text.split_whitespace().count() >= opts.min_words
+}
+
+type SharedBlockCounts = Arc<Mutex<HashMap<u64, usize>>>;
+
+fn apply_dedup_blocks_to_session(
+    session: &mut BrowserSession,
+    seen: Option<&SharedBlockCounts>,
+) {
+    let Some(seen_map) = seen else {
+        return;
+    };
+    if let Some(snap) = session.snapshot.as_mut() {
+        if !snap.markdown.is_empty() {
+            if let Ok(mut guard) = seen_map.lock() {
+                snap.markdown = strip_repeated_blocks(&snap.markdown, &mut guard, 24, 2);
+            }
+        }
+    }
 }
 
 fn process_one_url(
@@ -382,6 +431,18 @@ fn process_one_url(
     format: args::DumpFormat,
     url: &str,
     keep_going: bool,
+) -> Result<String, String> {
+    process_one_url_with_dedup(session, js_fallback, opts, format, url, keep_going, None)
+}
+
+fn process_one_url_with_dedup(
+    session: &mut BrowserSession,
+    js_fallback: &mut Option<BrowserSession>,
+    opts: &Options,
+    format: args::DumpFormat,
+    url: &str,
+    keep_going: bool,
+    block_counts: Option<&SharedBlockCounts>,
 ) -> Result<String, String> {
     if let Some(ref cache_dir) = opts.cache_dir {
         if let Some(cached) = read_cached_output(cache_dir, opts, format, url) {
@@ -434,7 +495,7 @@ fn process_one_url(
     let mut active_js = false;
     if opts.js_auto && session.is_spa_shell() {
         if js_fallback.is_none() {
-            if let Ok(s) = build_session_with_options(opts, false, true) {
+            if let Ok(s) = build_session_for_format(opts, format, true) {
                 *js_fallback = Some(s);
             }
         }
@@ -450,6 +511,9 @@ fn process_one_url(
     } else {
         session
     };
+    if opts.dedup_blocks {
+        apply_dedup_blocks_to_session(active_session, block_counts);
+    }
     if !meets_min_words(active_session, opts, format) {
         return Ok(String::new());
     }
@@ -592,6 +656,9 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
     let shared_dns = orvix_agent::SharedDnsCache::default();
     let shared_css = BrowserSession::new_shared_stylesheet_cache();
     let shared_pool = orvix_agent::SharedConnPool::default();
+    let block_counts: Option<SharedBlockCounts> = opts
+        .dedup_blocks
+        .then(|| Arc::new(Mutex::new(HashMap::new())));
     let stdout = Mutex::new(io::stdout());
 
     std::thread::scope(|scope| {
@@ -603,9 +670,10 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
             let dns = Arc::clone(&shared_dns);
             let css = Arc::clone(&shared_css);
             let pool = shared_pool.clone();
+            let blocks = block_counts.clone();
             let stdout = &stdout;
             handles.push(scope.spawn(move || {
-                let mut session = build_session_with_history(&opts, false)?;
+                let mut session = build_session_for_format(&opts, format, opts.enable_js)?;
                 let mut js_fallback: Option<BrowserSession> = None;
                 session.set_shared_caches(dns, css);
                 session.set_shared_conn_pool(pool);
@@ -633,13 +701,14 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
                         }
                     };
 
-                    let chunk = process_one_url(
+                    let chunk = process_one_url_with_dedup(
                         &mut session,
                         &mut js_fallback,
                         &opts,
                         format,
                         &url,
                         true,
+                        blocks.as_ref(),
                     )?;
                     let page_ok = !chunk.contains("\"ok\":false");
                     if !chunk.is_empty() {
@@ -777,21 +846,25 @@ fn dump_batch(
 ) -> Result<(), String> {
     let start = Instant::now();
     let jobs = opts.jobs.max(1).min(urls.len());
+    let block_counts: Option<SharedBlockCounts> = opts
+        .dedup_blocks
+        .then(|| Arc::new(Mutex::new(HashMap::new())));
     if jobs == 1 {
-        let mut session = build_session_with_history(opts, false)?;
+        let mut session = build_session_for_format(opts, format, opts.enable_js)?;
         let mut js_fallback: Option<BrowserSession> = None;
         let stdout = io::stdout();
         let mut out_lock = stdout.lock();
         let mut ok_count = 0usize;
         let mut err_count = 0usize;
         for (i, url) in urls.iter().enumerate() {
-            let chunk = process_one_url(
+            let chunk = process_one_url_with_dedup(
                 &mut session,
                 &mut js_fallback,
                 opts,
                 format,
                 url,
                 keep_going,
+                block_counts.as_ref(),
             )?;
             if chunk.contains("\"ok\":false") || chunk.is_empty() {
                 err_count += 1;
@@ -833,13 +906,14 @@ fn dump_batch(
             let dns = Arc::clone(&shared_dns);
             let css = Arc::clone(&shared_css);
             let pool = shared_pool.clone();
+            let blocks = block_counts.clone();
             let next_idx = &next_idx;
             let done_count = &done_count;
             let ok_count = &ok_count;
             let err_count = &err_count;
             let stdout = &stdout;
             handles.push(scope.spawn(move || {
-                let mut session = build_session_with_history(&opts, false)?;
+                let mut session = build_session_for_format(&opts, format, opts.enable_js)?;
                 let mut js_fallback: Option<BrowserSession> = None;
                 session.set_shared_caches(dns, css);
                 session.set_shared_conn_pool(pool);
@@ -849,13 +923,14 @@ fn dump_batch(
                         break;
                     }
                     let url = &urls[idx];
-                    let chunk = process_one_url(
+                    let chunk = process_one_url_with_dedup(
                         &mut session,
                         &mut js_fallback,
                         &opts,
                         format,
                         url,
                         keep_going,
+                        blocks.as_ref(),
                     )?;
                     let is_err = chunk.contains("\"ok\":false") || chunk.is_empty();
                     if !chunk.is_empty() {

@@ -476,7 +476,18 @@ def test_binary(binary: Path, label: str) -> tuple[list[dict], bool]:
                 timeout=20,
             )
             assert r_thin.returncode == 0 and r_thin.stdout.strip() == ""
-            return "doctor PASS + --cache-dir hit + --min-words filter OK"
+
+            r_dd = subprocess.run(
+                [bin_str, "--profile", "ai", "--headless", "--dump", "jsonl", "--stdin", "--dedup-blocks", "-j", "1"],
+                input=f"{base}/crawl/0.html\n{base}/crawl/1.html\n{base}/crawl/2.html\n",
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert r_dd.returncode == 0, r_dd.stderr
+            dd_rows = [json.loads(line) for line in r_dd.stdout.strip().splitlines() if line.strip()]
+            assert len(dd_rows) == 3 and "Crawl test paragraph" not in dd_rows[2]["markdown"]
+            return "doctor PASS + --cache-dir hit + --min-words + --dedup-blocks OK"
 
         for name, fn in [
             (f"{label}: version", chk_version),

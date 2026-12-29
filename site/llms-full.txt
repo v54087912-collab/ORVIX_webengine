@@ -57,6 +57,9 @@ orvix mcp
 - `--retries <N>` — Exponential backoff retries on failure (`0..=10`, default `0`)
 - `--delay-ms <ms>` — Polite per-worker delay between fetches
 - `--out-dir <dir>` — Export each page as clean `.md` with YAML frontmatter + `index.jsonl`
+- `--cache-dir <dir>` / `--cache-ttl <secs>` — Disk cache for <1 ms repeat hits (default TTL `3600`)
+- `--min-words <N>` — Skip thin stub pages below N words
+- `--dedup-blocks` — Strip repeated markdown blocks seen on 3+ crawled pages
 - `--progress` — Print live crawl stats (`pages/s`, `ok/err`, `RSS`) to stderr
 - `-j, --jobs <N>` — Parallel workers (`1..=64`, default `1`)
 - `--js` / `--js-auto` / `--no-js` — Control QuickJS-ng execution
@@ -109,6 +112,10 @@ Cursor (`.cursor/mcp.json`):
 }
 ```
 Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `extract_text`, `click`, `fill`, `submit`, `set_viewport`, `screenshot`, `eval`, `console`, `wait_timers`, `stats`, `cookies_clear`, `block_domain`.
+
+- Zero-dep SDKs: `sdk/orvix.py` (Python) and `sdk/orvix.mjs` (Node/Bun/Deno)
+- Health check: `orvix doctor` (OS/arch, RSS on Linux & Windows, DOM+AI fast path, QuickJS-ng)
+- Single-pass extraction: `MarkdownOnly` skips dual `text` buffer allocation for AI commands
 
 ## 7. Frequently Asked Questions (FAQ)
 - **Is ORVIX faster than headless Chrome?** Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MB RSS vs 150–300+ MB), and bulk markdown/JSONL scraping (2,897 p/s local). Chrome is better for heavy interactive SPAs requiring V8 JIT and WebGL.
