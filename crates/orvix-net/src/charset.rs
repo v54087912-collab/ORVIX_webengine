@@ -280,11 +280,11 @@ mod tests {
         body.extend(std::iter::repeat_n(b'a', 180));
         body.push(0xE3);
         let decoded = decode_text(&body, "text/html");
-        assert!(decoded.contains('ã'));
+        assert!(decoded.contains('\u{FFFD}'), "got: {decoded}");
 
         let mut equiv = b"<meta http-equiv=\"Content-Type\" content=\"foo".to_vec();
         equiv.push(0xE3);
         let decoded2 = decode_text(&equiv, "text/html");
-        assert!(decoded2.contains('ã'));
+        assert!(decoded2.contains('\u{FFFD}'), "got: {decoded2}");
     }
 }

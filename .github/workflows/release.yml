@@ -311,7 +311,10 @@ jobs:
           export AR=ar
           export HOST_CC=gcc
           export HOST_AR=ar
-          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=/mingw64/lib -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon -l ws2_32 -l crypt32 -l gdi32 -l advapi32 -l user32 -l bcrypt"
+          MINGW_LIB="$(cygpath -m /mingw64/lib)"
+          echo "Using MINGW_LIB=${MINGW_LIB}"
+          ls -lh "${MINGW_LIB}"/libssl*.a "${MINGW_LIB}"/libcrypto*.a "${MINGW_LIB}"/libz.a "${MINGW_LIB}"/libbrotli*.a
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=${MINGW_LIB} -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon -l ws2_32 -l crypt32 -l gdi32 -l advapi32 -l user32 -l bcrypt"
 
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" || "${GITHUB_REF}" == refs/tags/* ]]; then
             {
