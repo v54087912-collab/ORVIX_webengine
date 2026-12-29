@@ -2,7 +2,7 @@
   "id": "/",
   "name": "ORVIX",
   "short_name": "ORVIX",
-  "description": "3.08 MiB AI-native web engine & privacy browser in pure Rust with zero-key web search and a 19-tool MCP server.",
+  "description": "3.2 MB AI-native web engine & privacy browser in pure Rust with zero-key web search and a 19-tool MCP server.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",
