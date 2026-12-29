@@ -75,7 +75,7 @@ cat urls.txt | orvix --profile ai --dump jsonl --stdin --dedup -j 8 --progress
 orvix shot https://example.org out.png --viewport 1280x720
 ```
 
-## MCP Server (18 Tools)
+## MCP Server (19 Tools)
 
 ```bash
 claude mcp add orvix -- /absolute/path/to/orvix mcp
@@ -112,7 +112,7 @@ cargo test --workspace
 | Crate | Purpose | External deps |
 |---|---|---|
 | `orvix-cli` | `orvix` binary: CLI, short commands, parallel crawler, sitemap, TUI, X11 `--gui`, `orvix mcp` | `std` only |
-| `orvix-agent` | JSON parser/serializer, `BrowserSession`, JSON-RPC loop, loopback HTTP API, 18-tool MCP server | `std` only |
+| `orvix-agent` | JSON parser/serializer, `BrowserSession`, JSON-RPC loop, loopback HTTP API, 19-tool MCP server | `std` only |
 | `orvix-net` | HTTP/1.1 keep-alive + strict OpenSSL TLS, gzip/deflate/brotli, cookies, tracker blocking, `file://` (POSIX + Windows) | `std` + OpenSSL/zlib/brotli |
 | `orvix-dom` | Arena DOM, HTML parser, CSS cascade, selectors, XML sitemap, zero-JS structured extraction, RAG chunking | `std` only |
 | `orvix-layout` | Block/inline/flex/grid/table layout, inline SVG, bitmap font, PNG encoder, optional FreeType visual mode | `std` (+ FreeType in visual) |

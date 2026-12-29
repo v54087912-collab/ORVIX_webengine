@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ORVIX Documentation — CLI, AI Scraping, MCP &amp; Architecture</title>
-  <meta name="description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, parallel crawl, sitemap, JSONL schema, 18-tool MCP server, and FAQs.">
+  <meta name="description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, zero-key web search, parallel crawl, sitemap, JSONL schema, 19-tool MCP server, and FAQs.">
   <meta name="theme-color" content="#050507">
   <meta property="og:site_name" content="ORVIX">
   <meta property="og:title" content="ORVIX Documentation — CLI, AI Scraping, MCP &amp; Architecture">
-  <meta property="og:description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, parallel crawl, sitemap, JSONL schema, 18-tool MCP server, and FAQs.">
+  <meta property="og:description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, zero-key web search, parallel crawl, sitemap, JSONL schema, 19-tool MCP server, and FAQs.">
   <meta property="og:type" content="article">
   <meta property="og:image" content="../assets/og-preview.png">
   <meta property="og:image:type" content="image/png">
@@ -64,7 +64,7 @@
 
       <h4>Reference</h4>
       <a href="#cli-flags">CLI Flags</a>
-      <a href="#mcp">MCP Server (18 Tools)</a>
+      <a href="#mcp">MCP Server (19 Tools)</a>
       <a href="#privacy">Privacy &amp; Security</a>
       <a href="#faqs">FAQs &amp; Troubleshooting</a>
     </aside>
@@ -124,8 +124,8 @@ ORVIX_DISABLE_AUTO_UPDATE=1 orvix</pre>
       <div class="code-wrap">
         <button class="copy-btn">Copy</button>
         <pre># Free zero-key web search (DuckDuckGo HTML default, optional SearXNG JSON)
-orvix search "rust web engine" --limit 5
-orvix search "rust web engine" --limit 5 --dump markdown
+orvix search "rust web engine" --limit 15
+orvix search "rust web engine" --limit 15 --dump markdown
 orvix search "rust web engine" --search-url https://searx.example/search
 
 # Clean main-content Markdown
@@ -240,7 +240,7 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
         </table>
       </div>
 
-      <h2 id="mcp">MCP Server (18 Tools)</h2>
+      <h2 id="mcp">MCP Server (19 Tools)</h2>
       <p>ORVIX speaks newline-delimited JSON-RPC 2.0 (protocol <code>2025-11-25</code>) over stdio:</p>
       <div class="code-wrap">
         <button class="copy-btn">Copy</button>
@@ -260,6 +260,7 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
       <ul>
         <li><strong>Navigation:</strong> <code>navigate</code>, <code>back</code>, <code>forward</code>, <code>reload</code></li>
         <li><strong>Content:</strong> <code>snapshot</code>, <code>extract_links</code>, <code>extract_text</code></li>
+        <li><strong>Search:</strong> <code>search</code> (DuckDuckGo HTML default, optional <code>search_url</code> SearXNG JSON, default 15 results, max 50)</li>
         <li><strong>Interaction:</strong> <code>click</code>, <code>fill</code>, <code>submit</code></li>
         <li><strong>Rendering:</strong> <code>set_viewport</code>, <code>screenshot</code></li>
         <li><strong>JavaScript:</strong> <code>eval</code>, <code>console</code>, <code>wait_timers</code></li>

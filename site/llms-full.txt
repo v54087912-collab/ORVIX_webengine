@@ -28,6 +28,7 @@ License: Proprietary (All Rights Reserved)
   - Override manifest URL: `ORVIX_UPDATE_URL` (default `https://orvixweb.pages.dev/releases/latest.json`)
 
 ## 2. Short Commands (AI-Ready Defaults)
+- `orvix search "<query>" [--limit N] [--search-url <url>] [--dump markdown|text|json]` — Free zero-key web search (DuckDuckGo HTML default, optional SearXNG JSON; default limit `15`, max `50`)
 All of `get`, `data`, `crawl`, and `sitemap` automatically select `--profile ai`:
 - External stylesheets OFF (`--css` to re-enable)
 - Full CSS cascade SKIPPED (inline `display: none` still respected)
@@ -113,7 +114,7 @@ Error record (isolated, never aborts batch):
 { "url": "https://bad.invalid", "ok": false, "error": "network error: ...", "elapsed_ms": 1 }
 ```
 
-## 6. MCP Server (18 Tools)
+## 6. MCP Server (19 Tools)
 Run `orvix mcp` (or `orvix mcp --profile privacy`).
 Claude Code: `claude mcp add orvix -- /absolute/path/to/orvix mcp`
 Cursor (`.cursor/mcp.json`):

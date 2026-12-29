@@ -30,7 +30,7 @@
 - Clean viewport screenshot:
   `orvix shot https://example.org out.png --viewport 1280x720`
 - Zero-key web search (DuckDuckGo HTML default, optional `--search-url` SearXNG JSON):
-  `orvix search "rust web engine" --limit 5`
+  `orvix search "rust web engine" --limit 15`
 - MCP server (19 tools for Claude Code, Cursor, Codex):
   `orvix mcp`
 
