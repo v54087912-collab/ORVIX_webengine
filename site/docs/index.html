@@ -119,7 +119,7 @@
       <h1 id="overview">ORVIX Documentation</h1>
       <p>
         <strong>ORVIX</strong> is a minimal, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with
-        <strong>zero crates.io dependencies</strong>. It combines a 3.32 MiB footprint (5.6 MiB RSS, 2,171 p/s CI crawl, 19 ms warm REST scrape) with parallel crawling, zero-JS structured extraction,
+        <strong>zero crates.io dependencies</strong>. It combines a 3.32 MiB footprint (5.6 MiB RSS, 3,888 p/s CI crawl, 19 ms warm REST scrape) with parallel crawling, zero-JS structured extraction,
         adaptive QuickJS-ng hydration, zero-key web search, and a built-in 20-tool MCP server.
       </p>
       <div class="callout">
@@ -362,6 +362,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp</pre>
 sha256sum -c SHA256SUMS.txt --ignore-missing</pre>
       </div>
       <ul>
+        <li><strong>v1.3.0 (<code>8c8f844</code>):</strong> Tailwind v4 unitless <code>calc()</code> <code>line-height</code> fix, <code>flex-col</code> button/input width fix, clean icon/dot buttons (no placeholder text), zero compiler warnings across Linux/Windows/Android. (444/444 tests PASS.)</li>
         <li><strong>v1.3.0 (<code>cb9ad9a</code>):</strong> Same-origin <code>&lt;script type="importmap"&gt;</code>, parent-relative <code>&lt;img&gt;</code> % sizing, skip upfront DOM clone on &gt;2,000-node pages at &ge;64 MiB, friendlier TLS handshake timeout errors. (440/440 tests PASS.)</li>
         <li><strong>v1.3.0 (<code>12cb6d7</code>–<code>9d3c7c4</code>):</strong> Tailwind v4 <code>@layer</code> unwrapping, bounded <code>calc()</code>, <code>vw</code>/<code>vh</code>/<code>dvh</code>/<code>svh</code>/<code>lvh</code>, <code>Node.isEqualNode</code>/<code>isSameNode</code>, <code>Error</code> formatting in <code>console.*</code> — full Next.js hydration on <code>react.dev</code>.</li>
         <li><strong>v1.3.0 (<code>40a2432</code>–<code>cc5195c</code>):</strong> Native <code>import.meta.url</code>/<code>resolve</code>, <code>BroadcastChannel</code>, <code>MessageChannel</code>, <code>EventTarget</code>, in-memory <code>indexedDB</code>/<code>IDB*</code>, <code>createElementNS</code>, <code>TextEncoder</code>/<code>TextDecoder</code>, <code>AbortController</code>, <code>Audio</code>/<code>Image</code>/<code>document.fonts</code>.</li>
@@ -394,7 +395,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre>
       <h3>How much RAM does <code>--css</code> use on heavy sites like Wikipedia or GitHub?</h3>
       <p>With copy-on-write <code>Arc</code> CSS custom properties and <code>display:none</code> subtree skipping, even full external CSS stays around <strong>29 MiB</strong> on Wikipedia (down from 285 MiB — <strong>9.7&times; lower</strong>) and <strong>36 MiB</strong> on GitHub (down from 463 MiB — <strong>12.8&times; lower</strong>). Default AI mode skips CSS entirely for <strong>14–25 MiB</strong>.</p>
       <h3>Does Windows need extra DLLs or MSYS2?</h3>
-      <p>No. The release <code>orvix-windows-x86_64.exe</code> (9.25 MiB) is fully standalone with static OpenSSL, zlib, and brotli.</p>
+      <p>No. The release <code>orvix-windows-x86_64.exe</code> (9.26 MiB) is fully standalone with static OpenSSL, zlib, and brotli.</p>
       <h3>Is ORVIX open source?</h3>
       <p>No. ORVIX is proprietary, closed-source software (All Rights Reserved) distributed exclusively as verified prebuilt binaries.</p>
     </article>

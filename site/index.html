@@ -81,7 +81,7 @@
             "name": "Is ORVIX faster than headless Chrome?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MiB RSS vs 150–300+ MB), warm REST scrapes (19 ms), and bulk JSONL extraction (2,171 pages/sec in CI)."
+              "text": "Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MiB RSS vs 150–300+ MB), warm REST scrapes (19 ms), and bulk JSONL extraction (3,888 pages/sec in CI)."
             }
           },
           {
@@ -161,7 +161,7 @@
         <div class="metrics reveal">
           <div class="metric"><strong>3.32 MiB</strong><span>Stripped release binary</span></div>
           <div class="metric"><strong>5.6 MiB</strong><span>RSS in AI mode (Linux)</span></div>
-          <div class="metric"><strong>2,171 p/s</strong><span>100-page JSONL crawl (CI)</span></div>
+          <div class="metric"><strong>3,888 p/s</strong><span>100-page JSONL crawl (CI)</span></div>
           <div class="metric"><strong>20 Tools</strong><span>Built-in MCP server</span></div>
         </div>
       </div>
@@ -330,7 +330,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
               <tr><th>Metric</th><th>ORVIX v1.3.0</th><th>Headless Chrome / Playwright</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Binary size</strong></td><td><strong>3.32 MiB</strong> (Linux) / 9.25 MiB (Win static)</td><td>~150–400+ MB + browser download</td></tr>
+              <tr><td><strong>Binary size</strong></td><td><strong>3.32 MiB</strong> (Linux) / 9.26 MiB (Win static)</td><td>~150–400+ MB + browser download</td></tr>
               <tr><td><strong>Cold start</strong></td><td><strong>5–10 ms</strong></td><td>300–1,500+ ms</td></tr>
               <tr><td><strong>RSS memory (AI mode)</strong></td><td><strong>5.6 MiB</strong> (14–36 MiB on heavy sites)</td><td>150–300+ MB per instance</td></tr>
               <tr><td><strong>External deps</strong></td><td>0 crates.io deps (OpenSSL, zlib, brotli)</td><td>Node/Python + full Chromium libs</td></tr>
@@ -381,13 +381,13 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
           <div class="card">
             <span class="tag">LINUX x86_64</span>
             <h3>Default &amp; Visual Builds</h3>
-            <p>3.32 / 3.34 MiB stripped release binary. Passes 440/440 pre-build + 36/36 post-build deep tests on Ubuntu 24.04.</p>
+            <p>3.32 / 3.35 MiB stripped release binary. Passes 444/444 pre-build + 36/36 post-build deep tests with zero compiler warnings on Ubuntu 24.04.</p>
             <a class="card-link" href="./docs/#install-linux">Install guide &rarr;</a>
           </div>
           <div class="card">
             <span class="tag">WINDOWS x86_64</span>
             <h3>Standalone Single EXE</h3>
-            <p>9.25 MiB static <code>orvix.exe</code> — OpenSSL, zlib &amp; brotli statically linked. Zero extra DLLs, zero MSYS2 required. Passes 18/18 native Windows deep tests.</p>
+            <p>9.26 MiB static <code>orvix.exe</code> — OpenSSL, zlib &amp; brotli statically linked. Zero extra DLLs, zero MSYS2 required. Passes 18/18 native Windows deep tests (1,035 p/s).</p>
             <a class="card-link" href="./docs/#install-windows">Install guide &rarr;</a>
           </div>
           <div class="card">
@@ -410,7 +410,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
         <div class="faq-list reveal">
           <details class="faq" open>
             <summary>Is ORVIX faster than headless Chrome?</summary>
-            <p>Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MiB RSS vs 150–300+ MB; even heavy CSS sites like GitHub stay at 36 MiB!), warm REST scrapes (19 ms), and bulk JSONL extraction (2,171 pages/sec in CI). For complex interactive SPAs needing V8 JIT, WebGL, or full browser parity, Chrome is still the right tool.</p>
+            <p>Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MiB RSS vs 150–300+ MB; even heavy CSS sites like GitHub stay at 36 MiB!), warm REST scrapes (19 ms), and bulk JSONL extraction (3,888 pages/sec in CI). For complex interactive SPAs needing V8 JIT, WebGL, or full browser parity, Chrome is still the right tool.</p>
           </details>
           <details class="faq">
             <summary>How does ORVIX handle JavaScript-rendered SPAs?</summary>
@@ -439,7 +439,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
     <section>
       <div class="container">
         <div class="cta-band reveal">
-          <h2>Start scraping at 2,171 pages/sec.</h2>
+          <h2>Start scraping at 3,888 pages/sec.</h2>
           <p>Read the full documentation or point your AI agent directly to the machine-readable index.</p>
           <div class="hero-actions" style="margin-bottom:0">
             <a class="btn btn-primary" href="./docs/">Open Documentation</a>

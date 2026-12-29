@@ -8,14 +8,14 @@ Distribution: Private prebuilt releases (Linux x86_64, Windows x86_64 portable, 
 License: Proprietary (All Rights Reserved)
 
 ## 1. Verified Performance
-- Linux x86_64: 3,477,512 bytes (3.32 MiB default) / 3,507,304 bytes (3.34 MiB visual)
-- Windows x86_64: 9,703,936 bytes (9.25 MiB standalone static PE32+ EXE — zero external DLLs!)
+- Linux x86_64: 3,478,504 bytes (3.32 MiB default) / 3,508,328 bytes (3.35 MiB visual)
+- Windows x86_64: 9,704,960 bytes (9.26 MiB standalone static PE32+ EXE — zero external DLLs!)
 - Android AArch64: 7,535,368 bytes (7.19 MiB ELF64 PIE stripped binary, static OpenSSL 3.4 + zlib + brotli + QuickJS-ng)
-- All-in-one release bundle: `orvix-all-platforms-v1.3.0-cb9ad9a.zip` (~9.8 MiB) with auto-merged `latest.json` and `SHA256SUMS.txt`
-- AI Mode RSS (Linux): 5.6 MiB (default) / 6.3 MiB (visual)
+- All-in-one release bundle: `orvix-all-platforms-v1.3.0-8c8f844.zip` (~9.8 MiB) with auto-merged `latest.json` and `SHA256SUMS.txt`
+- AI Mode RSS (Linux): 5.6 MiB (default) / 6.4 MiB (visual)
 - Heavy CSS RSS (`--css`, copy-on-write `Arc` custom properties + `display:none` subtree skipping): Wikipedia 29.3 MiB (down from 285.5 MiB, 9.7x lower), GitHub 36.3 MiB (down from 462.9 MiB, 12.8x lower)
 - Warm `POST /scrape`: 19.0 ms wall (17 ms inner) on `example.com`
-- 100-page streaming JSONL crawl (`-j 4`, dedup + error isolation): **2,171 pages/sec** (Linux CI), **661 pages/sec** (Windows CI)
+- 100-page streaming JSONL crawl (`-j 4`, dedup + error isolation): **3,888 pages/sec** (Linux CI), **1,035 pages/sec** (Windows CI)
 
 ## 1b. One-Line Install & Self-Update
 - Linux / Android Termux: `curl -fsSL https://orvixweb.pages.dev/install.sh | sh`
@@ -151,8 +151,8 @@ Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `ex
 - Common errors: `blocked cross-origin module import` (intentional same-origin guard), `SSL_ERROR_WANT_READ` (network/ISP TLS timeout), `HTTP 429` (site anti-bot rate limit), `eval requires 'code' or 'expression'`, restart stale `orvix mcp` processes after updating.
 
 ## 7. Frequently Asked Questions (FAQ)
-- **Is ORVIX faster than headless Chrome?** Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MiB RSS vs 150–300+ MB; 29–36 MiB even with full CSS on Wikipedia/GitHub), warm REST scrapes (19 ms), and bulk markdown/JSONL scraping (2,171 p/s CI). Chrome is better for heavy interactive SPAs requiring V8 JIT and WebGL.
+- **Is ORVIX faster than headless Chrome?** Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MiB RSS vs 150–300+ MB; 29–36 MiB even with full CSS on Wikipedia/GitHub), warm REST scrapes (19 ms), and bulk markdown/JSONL scraping (3,888 p/s CI). Chrome is better for heavy interactive SPAs requiring V8 JIT and WebGL.
 - **How does `--js-auto` work?** ORVIX parses HTML with zero JS first. Only if it detects an empty client-rendered SPA shell (`<div id="root">`, `<div id="__next">`, etc. with minimal text and `<script>` tags) does it boot sandboxed QuickJS-ng for that page.
 - **Does ORVIX write cookies or browsing history to disk?** No. Everything stays strictly in memory.
-- **Does Windows need MSYS2 or extra DLLs?** No. `orvix-windows-x86_64.exe` (9.25 MiB) is a single standalone static executable with OpenSSL 3.4, zlib, and brotli compiled in.
+- **Does Windows need MSYS2 or extra DLLs?** No. `orvix-windows-x86_64.exe` (9.26 MiB) is a single standalone static executable with OpenSSL 3.4, zlib, and brotli compiled in.
 - **Does ORVIX have an Android APK?** Not yet — it builds as a native `aarch64-linux-android` CLI binary for Termux/ADB.

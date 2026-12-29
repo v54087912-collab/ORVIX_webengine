@@ -29,7 +29,7 @@
 ## Why ORVIX?
 
 - **3.32 MiB binary (~1.5 MB zipped).** Links only system libraries (`OpenSSL`, `zlib`, `brotli`). Zero crates.io dependencies.
-- **5.6 MiB RSS &amp; 2,171 pages/sec (CI).** AI mode (`--profile ai`) skips external CSS and full CSS cascade while respecting inline `display: none` — cutting Wikipedia/GitHub RAM by **10–14&times;**.
+- **5.6 MiB RSS &amp; 3,888 pages/sec (CI).** AI mode (`--profile ai`) skips external CSS and full CSS cascade while respecting inline `display: none` — cutting Wikipedia/GitHub RAM by **10–14&times;**.
 - **Modern SPA &amp; Tailwind v4 ready.** Sandboxed QuickJS-ng (`64 MB` soft cap with auto-escalation to `256 MB` / `128 MB` Android, `8 s` timeout), `import.meta.url`/`resolve`, `<script type="importmap">`, `TextEncoder`/`TextDecoder`, `AbortController`, in-memory `indexedDB`/`IDBKeyRange`, `BroadcastChannel`, `MessageChannel`, `createElementNS`, `isEqualNode`, `Audio`/`Image`/`document.fonts`, and CSS `@layer` + `calc()` + `vw`/`vh`/`dvh` + parent-relative `<img>` sizing.
 - **Built-in 20-tool MCP server.** Smart `navigate` (`wait_for_selector`, `content_ready`, JS error diagnostics & `fallback_data`), `extract_data`, blank-page screenshot detection, and per-call JS limits — ready for Claude Code, Cursor, OpenCode, and Antigravity (`orvix mcp`).
 - **Prebuilt for 3 platforms.** Linux `x86_64` (default + visual), Windows `x86_64` (standalone static EXE), and Android `AArch64` (`ELF64 PIE`, slim static OpenSSL 3.4).
@@ -38,9 +38,9 @@
 
 | Platform | Binary (ZIP) | Pre-Build Tests | Post-Build Deep Tests | 100-page Crawl (`-j 4`) | RSS (AI mode) |
 |---|---:|---:|---:|---:|---:|
-| **Linux x86_64 (default)** | `3.32 MiB` (`3,477,512 B`) | **440 / 440 PASS** *(incl. visual)* | **18 / 18 PASS** | **46.1 ms (2,171 p/s)** | **5.6 MiB** |
-| **Linux x86_64 (visual)** | `3.34 MiB` (`3,507,304 B`) | *(above)* | **18 / 18 PASS** | **49.1 ms (2,036 p/s)** | **6.3 MiB** |
-| **Windows x86_64** | `9.25 MiB` (`9,703,936 B`) | *(fast push)* | **18 / 18 PASS** | **151.3 ms (661 p/s)** | **7.0 MiB** |
+| **Linux x86_64 (default)** | `3.32 MiB` (`3,478,504 B`) | **444 / 444 PASS** *(incl. visual)* | **18 / 18 PASS** | **25.7 ms (3,888 p/s)** | **5.6 MiB** |
+| **Linux x86_64 (visual)** | `3.35 MiB` (`3,508,328 B`) | *(above)* | **18 / 18 PASS** | **25.7 ms (3,894 p/s)** | **6.4 MiB** |
+| **Windows x86_64** | `9.26 MiB` (`9,704,960 B`) | *(fast push)* | **18 / 18 PASS** | **96.6 ms (1,035 p/s)** | **7.0 MiB** |
 | **Android AArch64** | `7.19 MiB` (`7,535,368 B`) | *(fast push)* | ELF verified | Termux / ADB ready | static OpenSSL 3.4 |
 
 Full historical benchmark methodology: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
