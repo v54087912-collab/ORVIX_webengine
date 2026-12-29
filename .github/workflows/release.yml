@@ -9,6 +9,9 @@ on:
       - "site/**"
       - "docs/**"
       - "*.md"
+      - "tests/55000websites.txt"
+      - ".github/workflows/web-stress.yml"
+      - ".github/scripts/web_stress_test.py"
     tags:
       - "v*"
   workflow_dispatch:

@@ -52,7 +52,7 @@ jobs:
   stress-test:
     name: Stress Test websites.txt
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -105,14 +105,17 @@ jobs:
             EXTRA_FLAGS+=(--send-telegram)
           fi
           SHA="${GITHUB_SHA:0:7}"
+          CLEAN_LIMIT="${INPUT_LIMIT//,/}"
+          CLEAN_LIMIT="${CLEAN_LIMIT// /}"
+          CLEAN_LIMIT="${CLEAN_LIMIT:-0}"
           python3 .github/scripts/web_stress_test.py \
             --binary ./target/release/orvix \
             --input tests/55000websites.txt \
             --mode "$INPUT_MODE" \
-            --limit "$INPUT_LIMIT" \
+            --limit "$CLEAN_LIMIT" \
             -j "$INPUT_CONCURRENCY" \
             --timeout "$INPUT_TIMEOUT" \
             --out-dir out-web-stress \
-            --zip-out "out-web-stress/orvix-web-stress-${SHA}-${INPUT_LIMIT}sites.zip" \
+            --zip-out "out-web-stress/orvix-web-stress-${SHA}-${CLEAN_LIMIT}sites.zip" \
             --progress-every 100 \
             "${EXTRA_FLAGS[@]}"

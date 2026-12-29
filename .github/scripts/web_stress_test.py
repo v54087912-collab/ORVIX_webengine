@@ -232,17 +232,24 @@ def send_telegram(zip_path: Path, caption: str) -> None:
     tg_send.send_telegram_document(token, chat_id, zip_path, caption)
 
 
+def parse_int(value: str) -> int:
+    cleaned = value.strip().replace(",", "").replace("_", "").replace(" ", "")
+    if not cleaned:
+        return 0
+    return int(cleaned)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Stress test ORVIX against a large URL list.")
     parser.add_argument("--binary", default="orvix", help="Path to orvix binary")
     parser.add_argument("--input", default="tests/55000websites.txt", help="Path to URL list file")
     parser.add_argument("--mode", choices=["data", "get"], default="data")
-    parser.add_argument("--limit", type=int, default=1000, help="Max URLs to test (0 = all)")
-    parser.add_argument("--offset", type=int, default=0, help="Skip first N unique URLs")
+    parser.add_argument("--limit", type=parse_int, default=1000, help="Max URLs to test (0 = all)")
+    parser.add_argument("--offset", type=parse_int, default=0, help="Skip first N unique URLs")
     parser.add_argument("--sample", action="store_true", help="Evenly sample across entire file")
     parser.add_argument("--https-only", action="store_true", help="Filter to https:// URLs only")
-    parser.add_argument("-j", "--concurrency", type=int, default=16, help="Worker threads")
-    parser.add_argument("--timeout", type=int, default=10, help="Per-URL timeout in seconds")
+    parser.add_argument("-j", "--concurrency", type=parse_int, default=16, help="Worker threads")
+    parser.add_argument("--timeout", type=parse_int, default=10, help="Per-URL timeout in seconds")
     parser.add_argument("--out-dir", default="out-web-stress", help="Output directory")
     parser.add_argument("--zip-out", default="", help="Optional ZIP path to bundle results")
     parser.add_argument("--send-telegram", action="store_true", help="Send ZIP to Telegram")
