@@ -229,6 +229,7 @@ jobs:
         with:
           path: out-win-bin
           key: orvix-stress-winbin-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
 
   # ====================================================================
   # 2b. Windows (native windows-latest real-web stress test)
@@ -247,6 +248,8 @@ jobs:
         with:
           path: out-win-bin
           key: orvix-stress-winbin-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Run Windows real-web stress test
         env:
@@ -283,6 +286,7 @@ jobs:
         with:
           path: out-stress-windows
           key: orvix-stress-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
 
   # ====================================================================
   # 3. Android (aarch64-linux-android build + test-compile + ELF check)
@@ -440,6 +444,7 @@ jobs:
         with:
           path: out-stress-windows
           key: orvix-stress-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
 
       - name: Restore Android verification
         uses: actions/cache/restore@v4
