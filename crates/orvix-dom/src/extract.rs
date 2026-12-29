@@ -2164,7 +2164,7 @@ mod tests {
             "https://rust-lang.org/"
         );
         let doc = parse_html(
-            r#"<html><body>
+            r##"<html><body>
                 <div class="result results_links">
                     <h2 class="result__title">
                         <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Frust-lang.org%2F&amp;rut=1">Rust Programming</a>
@@ -2179,7 +2179,7 @@ mod tests {
                     <a class="result__a" href="https://doc.rust-lang.org/book/">The Rust Book</a>
                     <div class="result__snippet">Learn Rust from scratch.</div>
                 </div>
-            </body></html>"#,
+            </body></html>"##,
         );
         let results = extract_ddg_results(&doc, 10);
         assert_eq!(results.len(), 2);
