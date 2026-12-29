@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 use crate::dom::{Document, Node, NodeId, NodeKind};
 
@@ -481,8 +482,14 @@ pub struct ComputedStyle {
     pub white_space_nowrap: bool,
     pub min_width: Option<f32>,
     pub min_width_pct: Option<f32>,
-    /// Inherited CSS custom properties (`--name` → specified/computed value).
-    pub custom_properties: HashMap<String, String>,
+    /// Inherited CSS custom properties (`--name` → specified/computed value),
+    /// shared copy-on-write across elements that do not override any custom property.
+    pub custom_properties: Arc<HashMap<String, String>>,
+}
+
+fn empty_custom_properties() -> Arc<HashMap<String, String>> {
+    static EMPTY: OnceLock<Arc<HashMap<String, String>>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(HashMap::new())))
 }
 
 impl Default for ComputedStyle {
@@ -556,7 +563,7 @@ impl Default for ComputedStyle {
             white_space_nowrap: false,
             min_width: None,
             min_width_pct: None,
-            custom_properties: HashMap::new(),
+            custom_properties: empty_custom_properties(),
         }
     }
 }
@@ -2075,7 +2082,7 @@ fn ua_default_style(tag: &str, parent: &ComputedStyle, hidden_attr: bool) -> Com
         letter_spacing: parent.letter_spacing,
         line_height: parent.line_height,
         white_space_nowrap: parent.white_space_nowrap,
-        custom_properties: parent.custom_properties.clone(),
+        custom_properties: Arc::clone(&parent.custom_properties),
         visibility_hidden: parent.visibility_hidden,
         border_collapse: parent.border_collapse,
         border_spacing_h: parent.border_spacing_h,
@@ -2850,16 +2857,35 @@ fn apply_border_shorthand(
 }
 
 fn apply_custom_properties(style: &mut ComputedStyle, winners: &WinnerMap) {
-    for (name, (_, value)) in &winners.custom {
-        style
-            .custom_properties
-            .insert(name.clone(), value.clone());
+    // Fast path: most elements declare no custom properties — keep sharing the parent's Arc.
+    if winners.custom.is_empty() {
+        return;
     }
-    let names: Vec<String> = style.custom_properties.keys().cloned().collect();
-    for name in names {
-        if let Some(raw) = style.custom_properties.get(&name).cloned() {
-            if let Some(resolved) = resolve_css_vars(&raw, &style.custom_properties, 0) {
-                style.custom_properties.insert(name, resolved);
+    let unchanged = winners.custom.iter().all(|(name, (_, value))| {
+        !value.contains("var(")
+            && style
+                .custom_properties
+                .get(name)
+                .map(String::as_str)
+                == Some(value.as_str())
+    });
+    if unchanged {
+        return;
+    }
+    let props = Arc::make_mut(&mut style.custom_properties);
+    for (name, (_, value)) in &winners.custom {
+        props.insert(name.clone(), value.clone());
+    }
+    // Only clone & resolve entries that actually reference `var(...)`.
+    let pending: Vec<(String, String)> = props
+        .iter()
+        .filter(|(_, v)| v.contains("var("))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    for (name, raw) in pending {
+        if let Some(resolved) = resolve_css_vars(&raw, props, 0) {
+            if resolved != raw {
+                props.insert(name, resolved);
             }
         }
     }
@@ -4263,5 +4289,50 @@ mod tests {
         let w = doc.get(doc.query_selector("#w").unwrap()).unwrap().computed().unwrap();
         assert_eq!(w.max_width, Some(960.0));
         assert!(w.margin_left_auto && w.margin_right_auto);
+    }
+
+    #[test]
+    fn custom_properties_share_arc_copy_on_write() {
+        let mut doc = parse_html(
+            r#"<html><head><style>
+                :root { --accent: #ff0000; --gap: 8px; }
+                .override { --accent: #00ff00; }
+                .same { --gap: 8px; }
+            </style></head>
+            <body>
+              <div id="plain"><span id="child">text</span></div>
+              <div id="same" class="same">same</div>
+              <div id="ovr" class="override"><span id="ovr_child">x</span></div>
+            </body></html>"#,
+        );
+        apply_styles(&mut doc, &[]);
+        let plain = doc.get(doc.query_selector("#plain").unwrap()).unwrap().computed().unwrap();
+        let child = doc.get(doc.query_selector("#child").unwrap()).unwrap().computed().unwrap();
+        let same = doc.get(doc.query_selector("#same").unwrap()).unwrap().computed().unwrap();
+        let ovr = doc.get(doc.query_selector("#ovr").unwrap()).unwrap().computed().unwrap();
+        let ovr_child = doc
+            .get(doc.query_selector("#ovr_child").unwrap())
+            .unwrap()
+            .computed()
+            .unwrap();
+
+        assert!(
+            Arc::ptr_eq(&plain.custom_properties, &child.custom_properties),
+            "elements without custom property overrides must share the parent Arc"
+        );
+        assert!(
+            Arc::ptr_eq(&plain.custom_properties, &same.custom_properties),
+            "re-declaring an identical custom property value must not clone the map"
+        );
+        assert!(
+            !Arc::ptr_eq(&plain.custom_properties, &ovr.custom_properties),
+            "overriding a custom property must fork copy-on-write"
+        );
+        assert!(
+            Arc::ptr_eq(&ovr.custom_properties, &ovr_child.custom_properties),
+            "descendants of an overridden element must share the forked Arc"
+        );
+        assert_eq!(plain.custom_properties.get("--accent").map(String::as_str), Some("#ff0000"));
+        assert_eq!(ovr.custom_properties.get("--accent").map(String::as_str), Some("#00ff00"));
     }
 }
