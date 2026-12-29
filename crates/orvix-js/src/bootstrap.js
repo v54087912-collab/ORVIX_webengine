@@ -3038,6 +3038,69 @@
     }
     class DOMStringList {}
 
+    class ErrorEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.message = init.message === undefined ? "" : String(init.message);
+            this.filename = init.filename === undefined ? "" : String(init.filename);
+            this.lineno = init.lineno | 0;
+            this.colno = init.colno | 0;
+            this.error = init.error;
+        }
+    }
+
+    function formatErrMsg(err) {
+        const msg = err && err.message
+            ? (err.name ? err.name + ": " + err.message : String(err.message))
+            : String(err);
+        return err && err.stack ? msg + "\n" + String(err.stack) : msg;
+    }
+
+    function reportErrorFn(err) {
+        const formatted = formatErrMsg(err);
+        console.error(formatted);
+        try {
+            const ev = new ErrorEvent("error", { message: formatted, error: err });
+            dispatchOnKey(-1, ev);
+        } catch (_e) {}
+    }
+
+    class MessageChannel {
+        constructor() {
+            const makePort = () => ({
+                onmessage: null,
+                _peer: null,
+                _listeners: [],
+                addEventListener(type, fn) {
+                    if (String(type) === "message" && typeof fn === "function") this._listeners.push(fn);
+                },
+                removeEventListener(type, fn) {
+                    if (String(type) === "message") this._listeners = this._listeners.filter((f) => f !== fn);
+                },
+                start() {},
+                close() { this._peer = null; },
+                postMessage(data) {
+                    const peer = this._peer;
+                    if (!peer) return;
+                    setTimeoutFn(() => {
+                        const ev = { type: "message", data, target: peer, currentTarget: peer };
+                        if (typeof peer.onmessage === "function") {
+                            try { peer.onmessage.call(peer, ev); } catch (e) { reportErrorFn(e); }
+                        }
+                        const list = peer._listeners.slice();
+                        for (let i = 0; i < list.length; i++) {
+                            try { list[i].call(peer, ev); } catch (e) { reportErrorFn(e); }
+                        }
+                    }, 0);
+                },
+            });
+            this.port1 = makePort();
+            this.port2 = makePort();
+            this.port1._peer = this.port2;
+            this.port2._peer = this.port1;
+        }
+    }
+
     // --- Wire global window object ---
     const windowObj = globalThis;
     windowObj.window = windowObj;
@@ -3066,6 +3129,16 @@
     windowObj.Event = Event;
     windowObj.CustomEvent = CustomEvent;
     windowObj.PopStateEvent = PopStateEvent;
+    windowObj.ErrorEvent = ErrorEvent;
+    windowObj.reportError = reportErrorFn;
+    windowObj.MessageChannel = MessageChannel;
+    windowObj.innerWidth = 1024;
+    windowObj.innerHeight = 768;
+    windowObj.outerWidth = 1024;
+    windowObj.outerHeight = 768;
+    windowObj.devicePixelRatio = 1;
+    windowObj.screen = { width: 1024, height: 768, availWidth: 1024, availHeight: 768, colorDepth: 24, pixelDepth: 24 };
+    windowObj.visualViewport = { width: 1024, height: 768, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, scale: 1, addEventListener() {}, removeEventListener() {} };
     windowObj.DOMException = DOMException;
     windowObj.TextEncoder = TextEncoder;
     windowObj.TextDecoder = TextDecoder;
