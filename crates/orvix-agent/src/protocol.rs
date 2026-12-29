@@ -328,28 +328,38 @@ pub fn handle_request(session: &mut BrowserSession, req: &JsonValue) -> JsonValu
             let query = params
                 .get_str("query")
                 .map(str::trim)
-                .filter(|q| !q.is_empty())
-                .ok_or_else(|| AgentError::InvalidInput("search requires non-empty 'query'".into()))?;
-            let limit = params.get_usize("limit").unwrap_or(15).clamp(1, 50);
-            let search_url = params.get_str("search_url").map(str::trim).filter(|s| !s.is_empty());
-            let (engine, results) = session.search_web(query, limit, search_url)?;
-            let items: Vec<JsonValue> = results
-                .into_iter()
-                .map(|r| {
-                    JsonValue::object(vec![
-                        ("title", JsonValue::string(r.title)),
-                        ("url", JsonValue::string(r.url)),
-                        ("snippet", JsonValue::string(r.snippet)),
-                    ])
-                })
-                .collect();
-            let count = items.len();
-            Ok(JsonValue::object(vec![
-                ("query", JsonValue::string(query)),
-                ("engine", JsonValue::string(engine)),
-                ("count", JsonValue::Number(count as f64)),
-                ("results", JsonValue::Array(items)),
-            ]))
+                .filter(|q| !q.is_empty());
+            match query {
+                Some(query) => {
+                    let limit = params.get_usize("limit").unwrap_or(15).clamp(1, 50);
+                    let search_url = params
+                        .get_str("search_url")
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    session.search_web(query, limit, search_url).map(|(engine, results)| {
+                        let items: Vec<JsonValue> = results
+                            .into_iter()
+                            .map(|r| {
+                                JsonValue::object(vec![
+                                    ("title", JsonValue::string(r.title)),
+                                    ("url", JsonValue::string(r.url)),
+                                    ("snippet", JsonValue::string(r.snippet)),
+                                ])
+                            })
+                            .collect();
+                        let count = items.len();
+                        JsonValue::object(vec![
+                            ("query", JsonValue::string(query)),
+                            ("engine", JsonValue::string(engine)),
+                            ("count", JsonValue::Number(count as f64)),
+                            ("results", JsonValue::Array(items)),
+                        ])
+                    })
+                }
+                None => Err(AgentError::InvalidInput(
+                    "search requires non-empty 'query'".into(),
+                )),
+            }
         }
         "help" => Ok(JsonValue::object(vec![(
             "methods",
