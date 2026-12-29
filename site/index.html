@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ORVIX — 2.9 MB AI-Native Web Engine &amp; Privacy Browser</title>
-  <meta name="description" content="ORVIX is a minimal, zero-dependency Rust web browser and high-speed AI scraping engine. 2.92 MiB binary, 5.6 MB RSS, 2,897 pages/sec local crawl, sandboxed QuickJS-ng, and 18-tool MCP server.">
+  <meta name="description" content="ORVIX is a minimal, zero-dependency Rust web browser and high-speed AI scraping engine. 2.97 MiB binary, 5.5 MiB RSS, 4,262 pages/sec local crawl, 19 ms warm REST scrape, sandboxed QuickJS-ng, and 18-tool MCP server.">
   <meta name="theme-color" content="#050507">
   <meta property="og:site_name" content="ORVIX">
   <meta property="og:title" content="ORVIX — 2.9 MB AI-Native Web Engine">
@@ -17,7 +17,7 @@
   <meta property="og:image:alt" content="ORVIX — 2.9 MB AI-Native Web Engine">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ORVIX — 2.9 MB AI-Native Web Engine">
-  <meta name="twitter:description" content="2.92 MiB binary, 5.6 MB RSS, 2,897 pages/sec local crawl, sandboxed QuickJS-ng, and 18-tool MCP server.">
+  <meta name="twitter:description" content="2.97 MiB binary, 5.5 MiB RSS, 4,262 pages/sec local crawl, 19 ms warm REST scrape, sandboxed QuickJS-ng, and 18-tool MCP server.">
   <meta name="twitter:image" content="./assets/og-preview.png">
   <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="16x16" href="./assets/favicon-16.png">
@@ -78,14 +78,14 @@
           <a class="btn btn-secondary" href="./llms.txt">AI / llms.txt</a>
         </div>
         <div class="quick-cmd">
-          <span><span class="prompt">$</span> orvix get https://example.org --max-tokens 1500</span>
-          <button data-copy="orvix get https://example.org --max-tokens 1500">Copy</button>
+          <span><span class="prompt">$</span> curl -fsSL https://orvixweb.pages.dev/install.sh | sh</span>
+          <button data-copy="curl -fsSL https://orvixweb.pages.dev/install.sh | sh">Copy</button>
         </div>
 
         <div class="metrics reveal">
-          <div class="metric"><strong>2.92 MiB</strong><span>Stripped release binary</span></div>
-          <div class="metric"><strong>5.6 MB</strong><span>RSS in AI mode (Linux)</span></div>
-          <div class="metric"><strong>2,897 p/s</strong><span>100-page JSONL crawl</span></div>
+          <div class="metric"><strong>2.97 MiB</strong><span>Stripped release binary</span></div>
+          <div class="metric"><strong>5.5 MiB</strong><span>RSS in AI mode (Linux)</span></div>
+          <div class="metric"><strong>4,262 p/s</strong><span>100-page JSONL crawl</span></div>
           <div class="metric"><strong>18 Tools</strong><span>Built-in MCP server</span></div>
         </div>
       </div>
@@ -252,19 +252,19 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
           <div class="card">
             <span class="tag">LINUX x86_64</span>
             <h3>Default &amp; Visual Builds</h3>
-            <p>2.92 MiB stripped release binary (~1.4 MB ZIP). Passes 386/386 pre-build + 30/30 post-build deep tests on Ubuntu 24.04.</p>
+            <p>2.97 / 3.00 MiB stripped release binary. Passes 414/414 pre-build + 34/34 post-build deep tests on Ubuntu 24.04.</p>
             <a class="card-link" href="./docs/#install-linux">Install guide &rarr;</a>
           </div>
           <div class="card">
             <span class="tag">WINDOWS x86_64</span>
-            <h3>Portable Standalone ZIP</h3>
-            <p>2.92 MiB <code>orvix.exe</code> (~1.4 MB ZIP) with MinGW runtime DLLs bundled and tested without MSYS2 on <code>PATH</code>.</p>
+            <h3>Standalone Single EXE</h3>
+            <p>7.94 MiB static <code>orvix.exe</code> — OpenSSL 3.4, zlib &amp; brotli statically linked. Zero extra DLLs, zero MSYS2 required.</p>
             <a class="card-link" href="./docs/#install-windows">Install guide &rarr;</a>
           </div>
           <div class="card">
             <span class="tag">ANDROID ARM64</span>
             <h3>Native Termux / ADB Binary</h3>
-            <p><code>ELF64 AArch64 PIE</code> stripped binary with slim static OpenSSL 3.4, zlib, brotli, and QuickJS-ng for Android devices.</p>
+            <p>6.86 MiB <code>ELF64 AArch64 PIE</code> stripped binary with slim static OpenSSL 3.4, zlib, brotli, and QuickJS-ng for Android devices.</p>
             <a class="card-link" href="./docs/#install-android">Install guide &rarr;</a>
           </div>
         </div>
@@ -281,7 +281,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
         <div class="faq-list reveal">
           <details class="faq" open>
             <summary>Is ORVIX faster than headless Chrome?</summary>
-            <p>Yes for cold startup (5–10 ms vs 300+ ms), memory (5.6 MB RSS vs 150–300+ MB), and bulk text/markdown/JSONL extraction (2,897 pages/sec locally). For complex interactive SPAs needing V8 JIT, WebGL, or full browser parity, Chrome is still the right tool.</p>
+            <p>Yes for cold startup (5–10 ms vs 300+ ms), memory (5.5 MiB RSS vs 150–300+ MB; even heavy CSS sites like GitHub stay at 36 MiB!), warm REST scrapes (19 ms), and bulk JSONL extraction (4,262 pages/sec locally). For complex interactive SPAs needing V8 JIT, WebGL, or full browser parity, Chrome is still the right tool.</p>
           </details>
           <details class="faq">
             <summary>How does ORVIX handle JavaScript-rendered SPAs?</summary>
@@ -297,7 +297,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
           </details>
           <details class="faq">
             <summary>Do I need Rust or MSYS2 to run ORVIX?</summary>
-            <p>No. Download the prebuilt ZIP for Linux, Windows (runtime DLLs bundled inside), or Android Termux. Building from source only requires Rust stable plus OpenSSL, zlib, and brotli dev headers.</p>
+            <p>No. Install in one line on Linux/Termux (<code>install.sh</code>) or Windows (<code>install.ps1</code>) with automatic SHA-256 verification. The Windows binary is a single standalone <code>.exe</code> with zero extra DLLs.</p>
           </details>
           <details class="faq">
             <summary>Is there an Android APK?</summary>
@@ -310,7 +310,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
     <section>
       <div class="container">
         <div class="cta-band reveal">
-          <h2>Start scraping at 2,897 pages/sec.</h2>
+          <h2>Start scraping at 4,262 pages/sec.</h2>
           <p>Read the full documentation or point your AI agent directly to the machine-readable index.</p>
           <div class="hero-actions" style="margin-bottom:0">
             <a class="btn btn-primary" href="./docs/">Open Documentation</a>

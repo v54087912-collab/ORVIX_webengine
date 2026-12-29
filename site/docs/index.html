@@ -54,6 +54,7 @@
       <a href="#install-linux">Install: Linux</a>
       <a href="#install-windows">Install: Windows</a>
       <a href="#install-android">Install: Android</a>
+      <a href="#self-update">Auto-Update</a>
       <a href="#build-source">Build from Source</a>
 
       <h4>AI Scraping</h4>
@@ -73,7 +74,7 @@
       <h1 id="overview">ORVIX Documentation</h1>
       <p>
         <strong>ORVIX</strong> is a minimal, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with
-        <strong>zero crates.io dependencies</strong>. It combines a 2.92 MiB footprint with parallel crawling, zero-JS structured extraction,
+        <strong>zero crates.io dependencies</strong>. It combines a 2.97 MiB footprint (5.5 MiB RSS, 4,262 p/s crawl, 19 ms warm REST scrape) with parallel crawling, zero-JS structured extraction,
         adaptive QuickJS-ng hydration, and a built-in 18-tool MCP server.
       </p>
       <div class="callout">
@@ -83,34 +84,41 @@
       </div>
 
       <h2 id="install-linux">Install on Linux (x86_64)</h2>
-      <p>Extract the prebuilt ZIP and move the binary onto your <code>PATH</code>:</p>
+      <p>One-line install with automatic SHA-256 verification (default installs the <code>visual</code> build; pass <code>ORVIX_VARIANT=default</code> for headless-only):</p>
       <div class="code-wrap">
         <button class="copy-btn">Copy</button>
-        <pre>unzip orvix-linux-x86_64-visual-*.zip
-chmod +x orvix-linux-x86_64-visual
-install -Dm755 orvix-linux-x86_64-visual ~/.local/bin/orvix
+        <pre>curl -fsSL https://orvixweb.pages.dev/install.sh | sh
 orvix --version</pre>
       </div>
       <p>Requires standard system OpenSSL, zlib, and brotli (plus FreeType/Fontconfig/libpng/libjpeg/libwebp for the <code>visual</code> build).</p>
 
       <h2 id="install-windows">Install on Windows (x86_64)</h2>
-      <p>The Windows release ZIP is a <strong>portable standalone bundle</strong> including the required MinGW runtime DLLs — no MSYS2 needed.</p>
+      <p>One-line install for the <strong>single standalone <code>orvix.exe</code></strong> (OpenSSL 3.4, zlib &amp; brotli statically linked — <strong>zero extra DLLs</strong>, no MSYS2 needed):</p>
       <div class="code-wrap">
         <button class="copy-btn">Copy</button>
-        <pre>Expand-Archive orvix-windows-x86_64.exe-*.zip -DestinationPath C:\tools\orvix
-C:\tools\orvix\orvix-windows-x86_64.exe --version</pre>
-      </div>
-      <p>Keep the bundled <code>.dll</code> files in the same folder as <code>orvix-windows-x86_64.exe</code> (or rename the exe to <code>orvix.exe</code> and add the folder to <code>PATH</code>).</p>
-
-      <h2 id="install-android">Install on Android (ARM64 / Termux)</h2>
-      <p>Extract the native <code>ELF64 AArch64 PIE</code> binary inside Termux (OpenSSL 3.4, zlib, brotli, and QuickJS-ng are statically linked):</p>
-      <div class="code-wrap">
-        <button class="copy-btn">Copy</button>
-        <pre>unzip orvix-android-aarch64-*.zip
-chmod +x orvix-android-aarch64
-mv orvix-android-aarch64 $PREFIX/bin/orvix
+        <pre>irm https://orvixweb.pages.dev/install.ps1 | iex
 orvix --version</pre>
       </div>
+
+      <h2 id="install-android">Install on Android (ARM64 / Termux)</h2>
+      <p>One-line install inside Termux (OpenSSL 3.4, zlib, brotli, and QuickJS-ng are statically linked):</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>curl -fsSL https://orvixweb.pages.dev/install.sh | sh
+orvix --version</pre>
+      </div>
+
+      <h2 id="self-update">Auto-Update &amp; Rollback</h2>
+      <p>ORVIX includes a built-in native-TLS self-updater with pure-Rust FIPS 180-4 SHA-256 verification, <code>--version</code> smoke-testing, a single rolling backup (<code>~/.orvix/backups/orvix-prev</code>), and rollback memory (<code>rejectedSha256</code>):</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>orvix update --check      # Check local vs remote SHA-256 (JSON)
+orvix update              # Download, verify, smoke-test &amp; swap
+orvix update --rollback   # Restore previous backup &amp; block broken hash
+# Disable auto-check on interactive startup:
+ORVIX_DISABLE_AUTO_UPDATE=1 orvix</pre>
+      </div>
+      <p>Headless AI commands (<code>get</code>, <code>data</code>, <code>crawl</code>, <code>mcp</code>, <code>--serve</code>) never block on startup update checks so stdout stays pure and latency stays minimal.</p>
 
       <h2 id="build-source">Build from Source</h2>
       <p>From the private ORVIX source workspace (requires Rust stable + OpenSSL, zlib, and brotli dev headers):</p>
@@ -278,14 +286,16 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
       <h2 id="faqs">FAQs &amp; Troubleshooting</h2>
       <h3>How do I run a quick health check?</h3>
       <p>Run <code>orvix doctor</code> to verify OS/arch, real RSS telemetry (Linux + Windows), DOM/AI single-pass mode, and QuickJS-ng execution.</p>
-      <h3>Python or Node.js SDK?</h3>
-      <p>Use the zero-dependency wrappers <code>sdk/orvix.py</code> (Python) and <code>sdk/orvix.mjs</code> (Node/Bun/Deno) to call <code>get</code>, <code>data</code>, <code>batch</code>, <code>crawl</code>, <code>sitemap</code>, <code>shot</code>, and <code>doctor</code> cleanly.</p>
+      <h3>Python or Node.js SDK (+ Warm HTTP Server)?</h3>
+      <p>Use the zero-dependency wrappers <code>sdk/orvix.py</code> (Python) and <code>sdk/orvix.mjs</code> (Node/Bun/Deno) for CLI calls (<code>get</code>, <code>data</code>, <code>batch</code>, <code>crawl</code>, <code>sitemap</code>, <code>shot</code>, <code>doctor</code>) or <code>OrvixHttp</code> for persistent warm <code>POST /scrape</code> (19 ms) and parallel <code>POST /batch</code> requests against <code>orvix --serve 127.0.0.1:8765</code>.</p>
+      <h3>Does <code>--cache-dir</code> support HTTP 304 revalidation?</h3>
+      <p>Yes. ORVIX stores <code>ETag</code> and <code>Last-Modified</code> in a sidecar <code>.cache.meta</code> file and sends conditional <code>If-None-Match</code> / <code>If-Modified-Since</code> headers on expiry — returning cached content in 0 bytes on <code>HTTP 304</code>.</p>
       <h3>A site returns empty content in <code>orvix get</code></h3>
       <p>It is likely a client-rendered SPA. Re-run with <code>--js-auto</code> (or <code>--js</code>) and check <code>"spa_shell": true</code> in <code>orvix data</code>.</p>
-      <h3>Wikipedia or GitHub uses high RAM with <code>--css</code></h3>
-      <p>Use <code>--profile ai</code> (default for <code>get</code>/<code>data</code>/<code>crawl</code>/<code>sitemap</code>) to skip external CSS and full cascade — RSS drops from 290–425 MB down to ~14–31 MB.</p>
-      <h3>Windows says a DLL is missing</h3>
-      <p>Make sure you extracted <em>all</em> files from the release ZIP into the same folder so <code>orvix.exe</code> can load its bundled MinGW runtime DLLs.</p>
+      <h3>How much RAM does <code>--css</code> use on heavy sites like Wikipedia or GitHub?</h3>
+      <p>With copy-on-write <code>Arc</code> CSS custom properties and <code>display:none</code> subtree skipping, even full external CSS stays around <strong>29 MiB</strong> on Wikipedia (down from 285 MiB — <strong>9.7&times; lower</strong>) and <strong>36 MiB</strong> on GitHub (down from 463 MiB — <strong>12.8&times; lower</strong>). Default AI mode skips CSS entirely for <strong>14–25 MiB</strong>.</p>
+      <h3>Does Windows need extra DLLs or MSYS2?</h3>
+      <p>No. The release <code>orvix-windows-x86_64.exe</code> (7.94 MiB) is fully standalone with static OpenSSL 3.4, zlib, and brotli.</p>
       <h3>Where can I inspect full CI verification results?</h3>
       <p>Every automated CI run executes pre-build <code>cargo test --workspace</code> and post-build runtime checks via <code>deep_test.py</code>, generating <code>result-&lt;platform&gt;.md</code> for Linux, Windows, and Android.</p>
     </article>

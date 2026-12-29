@@ -1,6 +1,11 @@
 # ORVIX
 
-> ORVIX is an ultra-fast, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies. 2.92 MiB binary, 5.6 MB RSS in AI mode, 2,897 pages/sec local parallel crawl, sandboxed QuickJS-ng, and a built-in 18-tool MCP server.
+> ORVIX is an ultra-fast, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies. 2.97 MiB binary, 5.5 MiB RSS in AI mode, 4,262 pages/sec local parallel crawl, 19 ms warm REST scrape, built-in self-updater, sandboxed QuickJS-ng, and an 18-tool MCP server.
+
+## One-Line Install
+- Linux / Android Termux: `curl -fsSL https://orvixweb.pages.dev/install.sh | sh`
+- Windows x86_64 (standalone single `.exe`, zero DLLs): `irm https://orvixweb.pages.dev/install.ps1 | iex`
+- Self-update / rollback: `orvix update`, `orvix update --check`, `orvix update --rollback`
 
 ## Links
 - [Documentation](/docs/)
@@ -28,7 +33,11 @@
   `orvix mcp`
 
 ## Key Benchmarks (Verified)
-- Binary size (Linux x86_64 visual / Windows x86_64): 2.92 MiB (~1.4 MB zipped)
-- RSS memory (Linux AI mode): 5.6 MB (default) / 6.5 MB (visual)
-- 100-page parallel JSONL crawl (-j 4, dedup + error isolation): 34.5 ms (2,897 pages/sec)
-- Platforms: Linux x86_64 (default + visual), Windows x86_64 (portable DLL bundle), Android AArch64 (ELF64 PIE)
+- Binary size: 2.97 MiB (Linux default) / 3.00 MiB (Linux visual) / 6.86 MiB (Android ARM64) / 7.94 MiB (Windows standalone single EXE, zero DLLs)
+- RSS memory (Linux AI mode): 5.5 MiB (default) / 6.3 MiB (visual)
+- Heavy CSS RSS (`--css`, Arc CoW custom properties): Wikipedia 29.3 MiB (9.7x lower), GitHub 36.3 MiB (12.8x lower)
+- Warm REST `POST /scrape`: 19 ms (keep-alive + DNS/TLS pool reuse)
+- Parallel REST `POST /batch`: multi-URL warm worker pool preserving order
+- 100-page parallel JSONL crawl (-j 4, dedup + error isolation): 4,055–4,262 pages/sec (Linux), 1,024 pages/sec (Windows)
+- Disk cache: `--cache-dir` with automatic `ETag` / `If-Modified-Since` HTTP 304 revalidation
+- Platforms: Linux x86_64 (default + visual), Windows x86_64 (standalone static EXE), Android AArch64 (ELF64 PIE)
