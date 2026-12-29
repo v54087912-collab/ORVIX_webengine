@@ -140,7 +140,7 @@ impl Options {
             chunk_size: None,
             crawl_depth: 1,
             max_pages: 50,
-            search_limit: 10,
+            search_limit: 15,
             search_url: None,
             allow_subdomains: false,
             include_patterns: Vec::new(),
@@ -1111,7 +1111,7 @@ MODES:
   --chunk <N>              Split markdown into RAG-ready chunks (~N chars each)
   --depth <N>              Max BFS link depth for `crawl` (0..=16, default: 1)
   --max-pages <N>          Max pages fetched by `crawl` (default: 50)
-  --limit <N>              Max results returned by `search` (1..=50, default: 10)
+  --limit <N>              Max results returned by `search` (1..=50, default: 15)
   --search-url <url>       Custom SearXNG /search endpoint URL for `search` (JSON)
   --allow-subdomains       Allow `crawl` to follow subdomains of the seed host
   --include <substr>       Only crawl/sitemap URLs containing <substr> (repeatable)

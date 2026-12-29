@@ -789,7 +789,7 @@ fn tool_definitions() -> Vec<JsonValue> {
             schema_object(
                 vec![
                     ("query", schema_string("Search query string")),
-                    ("limit", schema_integer("Maximum number of results to return (1..=50, default 10)")),
+                    ("limit", schema_integer("Maximum number of results to return (1..=50, default 15)")),
                     ("search_url", schema_string("Optional SearXNG /search endpoint URL returning JSON")),
                 ],
                 &["query"],

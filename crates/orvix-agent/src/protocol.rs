@@ -330,7 +330,7 @@ pub fn handle_request(session: &mut BrowserSession, req: &JsonValue) -> JsonValu
                 .map(str::trim)
                 .filter(|q| !q.is_empty())
                 .ok_or_else(|| AgentError::InvalidInput("search requires non-empty 'query'".into()))?;
-            let limit = params.get_usize("limit").unwrap_or(10).clamp(1, 50);
+            let limit = params.get_usize("limit").unwrap_or(15).clamp(1, 50);
             let search_url = params.get_str("search_url").map(str::trim).filter(|s| !s.is_empty());
             let (engine, results) = session.search_web(query, limit, search_url)?;
             let items: Vec<JsonValue> = results
