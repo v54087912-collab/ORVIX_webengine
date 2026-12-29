@@ -2279,8 +2279,7 @@ fn find_descendant_with_class(doc: &Document, root: NodeId, target: &str) -> Opt
         if id != root && has_css_class(doc, id, target) {
             return Some(id);
         }
-        let node = doc.node(id);
-        for &child in node.children.iter().rev() {
+        for &child in doc.children(id).iter().rev() {
             stack.push(child);
         }
     }
@@ -2334,8 +2333,7 @@ pub fn extract_ddg_results(doc: &Document, limit: usize) -> Vec<SearchResult> {
             }
             continue;
         }
-        let node = doc.node(id);
-        for &child in node.children.iter().rev() {
+        for &child in doc.children(id).iter().rev() {
             stack.push(child);
         }
     }
@@ -2369,8 +2367,7 @@ pub fn extract_ddg_results(doc: &Document, limit: usize) -> Vec<SearchResult> {
                     }
                 }
             }
-            let node = doc.node(id);
-            for &child in node.children.iter().rev() {
+            for &child in doc.children(id).iter().rev() {
                 stack.push(child);
             }
         }
