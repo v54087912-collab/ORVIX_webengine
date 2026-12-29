@@ -8,9 +8,9 @@ Distribution: Private prebuilt releases (Linux x86_64, Windows x86_64 portable, 
 License: Proprietary (All Rights Reserved)
 
 ## 1. Verified Performance
-- Linux x86_64: 3,209,368 bytes (3.06 MiB default) / 3,239,032 bytes (3.09 MiB visual)
-- Windows x86_64: 9,427,968 bytes (8.99 MiB standalone static PE32+ EXE — zero external DLLs!)
-- Android AArch64: 7,280,432 bytes (6.94 MiB ELF64 PIE stripped binary, static OpenSSL 3.4 + zlib + brotli + QuickJS-ng)
+- Linux x86_64: 3,234,264 bytes (3.08 MiB default) / 3,264,056 bytes (3.11 MiB visual)
+- Windows x86_64: 9,456,128 bytes (9.02 MiB standalone static PE32+ EXE — zero external DLLs!)
+- Android AArch64: 7,300,992 bytes (6.96 MiB ELF64 PIE stripped binary, static OpenSSL 3.4 + zlib + brotli + QuickJS-ng)
 - All-in-one release bundle: `orvix-all-platforms-v1.3.0-*.zip` (~9.5 MiB) with auto-merged `latest.json` and `SHA256SUMS.txt`
 - AI Mode RSS (Linux): 5.5 MiB (default) / 6.3 MiB (visual)
 - Heavy CSS RSS (`--css`, copy-on-write `Arc` custom properties + `display:none` subtree skipping): Wikipedia 29.3 MiB (down from 285.5 MiB, 9.7x lower), GitHub 36.3 MiB (down from 462.9 MiB, 12.8x lower)
