@@ -69,6 +69,7 @@ pub enum Mode {
     Crawl { seed_url: String, format: DumpFormat },
     Sitemap { sitemap_url: String, format: DumpFormat },
     Doctor,
+    Update { check_only: bool, rollback: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +112,7 @@ pub struct Options {
     pub js_timeout_ms: u64,
     pub jobs: usize,
     pub screenshot_chrome: bool,
+    pub no_update: bool,
 }
 
 impl Default for Options {
@@ -162,6 +164,7 @@ impl Options {
             js_timeout_ms: DEFAULT_JS_TIMEOUT_MS,
             jobs: 1,
             screenshot_chrome: false,
+            no_update: false,
         }
     }
 }
@@ -223,6 +226,9 @@ where
     let mut agent_mode = false;
     let mut serve_addr: Option<String> = None;
     let mut serve_token: Option<String> = None;
+    let mut update_flag = false;
+    let mut update_check_flag = false;
+    let mut update_rollback_flag = false;
     let mut positional: Vec<String> = Vec::new();
     let mut end_of_flags = false;
 
@@ -252,6 +258,11 @@ where
             "--headless" => opts.headless = true,
             "--gui" => opts.gui = true,
             "--chrome" => opts.screenshot_chrome = true,
+            "--no-update" => opts.no_update = true,
+            "--update" => update_flag = true,
+            "--check-update" => update_check_flag = true,
+            "--check" => update_check_flag = true,
+            "--rollback" => update_rollback_flag = true,
             "--allow-http" => allow_http_override = Some(true),
             "--https-only" => allow_http_override = Some(false),
             "--no-block" => block_override = Some(false),
@@ -762,7 +773,9 @@ where
     let has_explicit_mode = dump_format.is_some()
         || screenshot_path.is_some()
         || agent_mode
-        || serve_addr.is_some();
+        || serve_addr.is_some()
+        || update_flag
+        || update_rollback_flag;
 
     let (mcp_mode, short_subcmd) = if !has_explicit_mode {
         match subcmd {
@@ -794,6 +807,10 @@ where
                 positional.remove(0);
                 (false, Some("doctor"))
             }
+            Some("update") => {
+                positional.remove(0);
+                (false, Some("update"))
+            }
             _ => (false, None),
         }
     } else if subcmd == Some("mcp") {
@@ -820,11 +837,18 @@ where
     opts.fetch_css = css_override.unwrap_or(profile_defaults.fetch_css);
     opts.main_only = main_only_override.unwrap_or(profile_defaults.main_only);
 
+    let is_update_mode =
+        update_flag || update_check_flag || update_rollback_flag || short_subcmd == Some("update");
+    if (update_check_flag || update_rollback_flag) && short_subcmd.is_some() && short_subcmd != Some("update") {
+        return Err("--check/--rollback can only be used with `orvix update`".to_string());
+    }
+
     let mode_count = usize::from(dump_format.is_some())
         + usize::from(screenshot_path.is_some())
         + usize::from(agent_mode)
         + usize::from(serve_addr.is_some())
-        + usize::from(mcp_mode);
+        + usize::from(mcp_mode)
+        + usize::from(update_flag || update_rollback_flag || update_check_flag);
 
     if mode_count > 1 {
         return Err(
@@ -896,7 +920,31 @@ where
                 }
                 Mode::Doctor
             }
+            "update" => {
+                if !positional.is_empty() {
+                    return Err("update does not accept positional arguments".to_string());
+                }
+                if update_check_flag && update_rollback_flag {
+                    return Err("choose only one of --check or --rollback".to_string());
+                }
+                Mode::Update {
+                    check_only: update_check_flag,
+                    rollback: update_rollback_flag,
+                }
+            }
             _ => unreachable!(),
+        }
+    } else if is_update_mode {
+        if !positional.is_empty() {
+            return Err("update does not accept positional arguments".to_string());
+        }
+        if update_check_flag && update_rollback_flag {
+            return Err("choose only one of --check-update or --rollback".to_string());
+        }
+        opts.headless = true;
+        Mode::Update {
+            check_only: update_check_flag && !update_flag,
+            rollback: update_rollback_flag,
         }
     } else if let Some(format) = dump_format {
         if positional.is_empty() && !opts.read_stdin {
@@ -968,6 +1016,7 @@ USAGE:
   orvix sitemap <sitemap.xml-url> [--max-pages N] [-j N] [OPTIONS]
   orvix shot <url> <out.png|out.ppm> [OPTIONS]
   orvix doctor
+  orvix update [--check|--rollback]
   orvix --headless --dump [text|markdown|json|agent|links|data|jsonl] <url> [url...] [OPTIONS]
   orvix --headless --dump markdown -j 4 <url> [url...] [OPTIONS]
   orvix --headless --screenshot <out.png|out.ppm> <url> [OPTIONS]
@@ -982,6 +1031,7 @@ SHORT COMMANDS (AI-ready defaults):
   sitemap <url>            Parse XML sitemap (+ index) and stream-scrape URLs as JSONL
   shot <url> <out.png>     Clean viewport screenshot
   doctor                   Run self-diagnostics (DOM, QuickJS-ng, RSS, TLS client)
+  update [--check|--rollback] Self-update via HTTPS + SHA-256 (or roll back 1 version)
 
 MODES:
   <url>                    Interactive terminal browser (single-key TTY or line prompt)
@@ -1046,6 +1096,10 @@ PROFILE & PRIVACY OPTIONS:
   --stats                  Print security/privacy & RSS memory stats to stderr
 
 OTHER:
+  --no-update              Disable automatic startup update check (or ORVIX_DISABLE_AUTO_UPDATE=1)
+  --update                 Force download & install latest release
+  --check-update           Check local vs remote SHA-256 without installing
+  --rollback               Restore previous backup and block the broken hash
   -h, --help               Show this help message
   -V, --version            Show version information
 
@@ -1662,5 +1716,57 @@ mod tests {
     fn parse_dedup_blocks_flag() {
         let cfg = parse_args(["crawl", "https://example.org", "--dedup-blocks"]).unwrap();
         assert!(cfg.options.dedup_blocks);
+    }
+
+    #[test]
+    fn parse_update_subcommands_and_flags() {
+        assert_eq!(
+            parse_args(["update"]).unwrap().mode,
+            Mode::Update {
+                check_only: false,
+                rollback: false,
+            }
+        );
+        assert_eq!(
+            parse_args(["update", "--check"]).unwrap().mode,
+            Mode::Update {
+                check_only: true,
+                rollback: false,
+            }
+        );
+        assert_eq!(
+            parse_args(["update", "--rollback"]).unwrap().mode,
+            Mode::Update {
+                check_only: false,
+                rollback: true,
+            }
+        );
+        assert_eq!(
+            parse_args(["--update"]).unwrap().mode,
+            Mode::Update {
+                check_only: false,
+                rollback: false,
+            }
+        );
+        assert_eq!(
+            parse_args(["--check-update"]).unwrap().mode,
+            Mode::Update {
+                check_only: true,
+                rollback: false,
+            }
+        );
+        assert_eq!(
+            parse_args(["--rollback"]).unwrap().mode,
+            Mode::Update {
+                check_only: false,
+                rollback: true,
+            }
+        );
+        assert!(parse_args(["get", "https://example.org", "--no-update"])
+            .unwrap()
+            .options
+            .no_update);
+        assert!(parse_args(["update", "--check", "--rollback"]).is_err());
+        assert!(parse_args(["update", "extra"]).is_err());
     }
 }

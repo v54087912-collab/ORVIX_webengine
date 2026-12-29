@@ -75,6 +75,10 @@ jobs:
             --binary visual=dist/orvix-linux-x86_64-visual \
             --out result-linux-x86_64.md \
             2>&1 | tee post-test-linux.log
+          python3 .github/scripts/make_update_info.py \
+            --asset linux-x86_64=dist/orvix-linux-x86_64 \
+            --asset linux-x86_64-visual=dist/orvix-linux-x86_64-visual \
+            --out update-linux-x86_64.json
 
       - name: Send Linux build ZIPs & result.md to Telegram
         if: success()
@@ -91,7 +95,8 @@ jobs:
             --extra-log post-test-linux.log \
             --file dist/orvix-linux-x86_64 \
             --file dist/orvix-linux-x86_64-visual \
-            --raw-file result-linux-x86_64.md
+            --raw-file result-linux-x86_64.md \
+            --raw-file update-linux-x86_64.json
 
       - name: Send Linux error ZIP & result.md to Telegram
         if: failure()
@@ -233,6 +238,11 @@ jobs:
             --post-note "orvix is a native Rust CLI binary (no Gradle/APK project yet); ELF artifact existence and size verified on x86_64 runner." \
             --binary android=dist/orvix-android-aarch64 \
             --out result-android-aarch64.md
+          if [ -f dist/orvix-android-aarch64 ]; then
+            python3 .github/scripts/make_update_info.py \
+              --asset android-aarch64=dist/orvix-android-aarch64 \
+              --out update-android-aarch64.json
+          fi
 
       - name: Send Android build/APK ZIPs & result.md to Telegram (after Linux)
         if: success()
@@ -251,6 +261,7 @@ jobs:
             --file dist/orvix-android-aarch64 \
             --apk-dir . \
             --raw-file result-android-aarch64.md \
+            --raw-file update-android-aarch64.json \
             --note "Note: orvix is a native Rust CLI binary (no Gradle/APK project yet); any *.apk found is sent individually."
 
       - name: Send Android error ZIP & result.md to Telegram (after Linux)
@@ -352,6 +363,10 @@ jobs:
             --out result-windows-x86_64.md `
             2>&1 | Tee-Object -FilePath post-test-windows.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python .github/scripts/make_update_info.py `
+            --asset windows-x86_64=dist/orvix-windows-x86_64.exe `
+            --out update-windows-x86_64.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Send Windows build ZIP & result.md to Telegram (after Linux & Android)
         if: success()
@@ -372,6 +387,7 @@ jobs:
             --extra-dir dist/dlls \
             --file dist/orvix-windows-x86_64.exe \
             --raw-file result-windows-x86_64.md \
+            --raw-file update-windows-x86_64.json \
             --note "Portable bundle: runtime DLLs included inside ZIP (tested without /mingw64/bin on PATH)."
 
       - name: Send Windows error ZIP & result.md to Telegram (after Linux & Android)

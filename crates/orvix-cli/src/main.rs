@@ -5,6 +5,7 @@ mod gui;
 mod interactive;
 mod render;
 mod term;
+mod updater;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::env;
@@ -99,6 +100,7 @@ fn build_session_full(
 }
 
 fn run() -> Result<(), String> {
+    updater::cleanup_old_binary();
     let cfg = parse_args(env::args().skip(1))?;
 
     match cfg.mode {
@@ -159,6 +161,10 @@ fn run() -> Result<(), String> {
             format,
         } => crawl_sitemap(&cfg.options, &sitemap_url, format),
         Mode::Doctor => run_doctor(),
+        Mode::Update {
+            check_only,
+            rollback,
+        } => updater::run_update_command(check_only, rollback),
         Mode::Screenshot { out_path, url } => {
             let mut session = build_session_with_history(&cfg.options, false)?;
             let nav_res = session.navigate_no_snapshot(&url);
@@ -195,6 +201,7 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         Mode::Interactive { url, gui } => {
+            updater::maybe_auto_update_on_startup(cfg.options.no_update);
             let mut session = build_session(&cfg.options)?;
             run_interactive(&mut session, url.as_deref(), gui)
         }
