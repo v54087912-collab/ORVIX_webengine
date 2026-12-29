@@ -111,7 +111,7 @@ pub fn handle_request(session: &mut BrowserSession, req: &JsonValue) -> JsonValu
                 let nav_res = if has_override {
                     session.navigate_with_overrides(url, js_mem_mb, js_mem_max_mb, js_timeout_ms)
                 } else {
-                    session.navigate(url)
+                    session.navigate(url).map(|_| ())
                 };
 
                 match nav_res {

@@ -1210,7 +1210,7 @@ impl BrowserSession {
         js_mem_mb: Option<usize>,
         js_mem_max_mb: Option<usize>,
         js_timeout_ms: Option<u64>,
-    ) -> Result<&PageSnapshot, AgentError> {
+    ) -> Result<(), AgentError> {
         let orig_mem = self.js_memory_limit_mb;
         let orig_max = self.js_memory_max_mb;
         let orig_timeout = self.js_timeout_ms;
@@ -1237,7 +1237,7 @@ impl BrowserSession {
             });
         }
 
-        let res = self.navigate(url);
+        let res = self.navigate(url).map(|_| ());
 
         // Restore base config so subsequent unrelated navigations return to session defaults.
         // Keep `self.last_js_memory_limit_mb` at the runtime that actually ran so follow-up
