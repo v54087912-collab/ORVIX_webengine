@@ -1,10 +1,10 @@
-name: Real-Web Stress Test (Telegram ZIP)
+name: Real-Web Stress Test (Linux + Windows + Android -> Telegram ZIP)
 
 on:
   workflow_dispatch:
     inputs:
       limit:
-        description: "Number of sites to test (0 = all ~95,700)"
+        description: "Number of sites to test (0 = all ~75,171 HTTPS / ~95,700 total)"
         required: true
         default: "1000"
         type: string
@@ -37,7 +37,7 @@ on:
           - data
           - get
       send_telegram:
-        description: "Send result ZIP to Telegram"
+        description: "Send combined result ZIP to Telegram"
         required: true
         default: true
         type: boolean
@@ -47,10 +47,18 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: never
+  ZLIB_VER: "1.3.1"
+  BROTLI_VER: "1.1.0"
+  OPENSSL_VER: "3.4.0"
+  ANDROID_API: "24"
+  ANDROID_NDK_VER: "r27c"
 
 jobs:
-  stress-test:
-    name: Stress Test websites.txt
+  # ====================================================================
+  # 1. Linux (x86_64 native build + real-web stress test)
+  # ====================================================================
+  linux:
+    name: Stress Test Linux
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -80,17 +88,14 @@ jobs:
           cargo build --release
           ./target/release/orvix --version
 
-      - name: Run Real-Web Stress Test & Send ZIP to Telegram
+      - name: Run Linux real-web stress test
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           INPUT_LIMIT: ${{ inputs.limit }}
           INPUT_CONCURRENCY: ${{ inputs.concurrency }}
           INPUT_TIMEOUT: ${{ inputs.timeout }}
           INPUT_SAMPLE: ${{ inputs.sample }}
           INPUT_HTTPS_ONLY: ${{ inputs.https_only }}
           INPUT_MODE: ${{ inputs.mode }}
-          INPUT_SEND_TG: ${{ inputs.send_telegram }}
         shell: bash
         run: |
           set -euo pipefail
@@ -101,10 +106,6 @@ jobs:
           if [ "$INPUT_HTTPS_ONLY" = "true" ]; then
             EXTRA_FLAGS+=(--https-only)
           fi
-          if [ "$INPUT_SEND_TG" = "true" ] && [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHANNEL_ID:-}" ]; then
-            EXTRA_FLAGS+=(--send-telegram)
-          fi
-          SHA="${GITHUB_SHA:0:7}"
           CLEAN_LIMIT="${INPUT_LIMIT//,/}"
           CLEAN_LIMIT="${CLEAN_LIMIT// /}"
           CLEAN_LIMIT="${CLEAN_LIMIT:-0}"
@@ -115,7 +116,368 @@ jobs:
             --limit "$CLEAN_LIMIT" \
             -j "$INPUT_CONCURRENCY" \
             --timeout "$INPUT_TIMEOUT" \
-            --out-dir out-web-stress \
-            --zip-out "out-web-stress/orvix-web-stress-${SHA}-${CLEAN_LIMIT}sites.zip" \
+            --out-dir out-stress-linux \
             --progress-every 100 \
+            "${EXTRA_FLAGS[@]}"
+
+      - name: Save Linux stress results to cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: out-stress-linux
+          key: orvix-stress-linux-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # ====================================================================
+  # 2a. Windows (cross-compile standalone EXE reusing release.yml cache)
+  # ====================================================================
+  build-windows:
+    name: Build Windows EXE
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install MinGW cross-compiler & tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential cmake ninja-build curl python3 perl file binutils \
+            gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+
+      - name: Install Rust & Windows GNU target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Cache Rust build (Windows GNU)
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x86_64-gnu
+          cache-on-failure: true
+
+      - name: Restore prebuilt Windows static deps (zlib + brotli + OpenSSL)
+        id: win-deps-cache
+        uses: actions/cache@v4
+        with:
+          path: .win-deps/prefix
+          key: win-deps-mingw64-z${{ env.ZLIB_VER }}-b${{ env.BROTLI_VER }}-ssl${{ env.OPENSSL_VER }}
+
+      - name: Cross-compile Windows static deps (only on cache miss)
+        if: steps.win-deps-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/.win-deps/prefix/bin" "$PWD/.win-deps/prefix/include" "$PWD/.win-deps/prefix/lib" "$PWD/.win-deps/src"
+          PREFIX="$PWD/.win-deps/prefix"
+          SRC="$PWD/.win-deps/src"
+          WCC=x86_64-w64-mingw32-gcc
+
+          curl -fsSL "https://zlib.net/fossils/zlib-${ZLIB_VER}.tar.gz" | tar -xz -C "$SRC"
+          pushd "$SRC/zlib-${ZLIB_VER}"
+          make -f win32/Makefile.gcc \
+            PREFIX=x86_64-w64-mingw32- \
+            BINARY_PATH="$PREFIX/bin" \
+            INCLUDE_PATH="$PREFIX/include" \
+            LIBRARY_PATH="$PREFIX/lib" \
+            -j"$(nproc)" install
+          popd
+
+          curl -fsSL "https://github.com/google/brotli/archive/refs/tags/v${BROTLI_VER}.tar.gz" | tar -xz -C "$SRC"
+          cmake -S "$SRC/brotli-${BROTLI_VER}" -B "$SRC/brotli-build" -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Windows \
+            -DCMAKE_C_COMPILER="$WCC" \
+            -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DBROTLI_DISABLE_TESTS=ON
+          cmake --build "$SRC/brotli-build" --target install
+
+          curl -fsSL "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VER}/openssl-${OPENSSL_VER}.tar.gz" | tar -xz -C "$SRC"
+          pushd "$SRC/openssl-${OPENSSL_VER}"
+          ./Configure mingw64 --cross-compile-prefix=x86_64-w64-mingw32- \
+            no-shared no-tests \
+            no-legacy no-cms no-ocsp no-ts no-srp no-psk no-idea no-rc2 no-rc4 no-rc5 \
+            no-bf no-cast no-seed no-camellia no-aria no-sm2 no-sm3 no-sm4 no-whirlpool \
+            no-ripemd no-md4 no-mdc2 no-comp no-engine no-dso \
+            --prefix="$PREFIX" --libdir=lib
+          make -j"$(nproc)" build_libs
+          make install_dev
+          popd
+          rm -rf "$SRC"
+
+      - name: Build standalone Windows EXE
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out-win-bin
+          PREFIX="$PWD/.win-deps/prefix"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=$PREFIX/lib -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon -l ws2_32 -l crypt32 -l gdi32 -l advapi32 -l user32 -l bcrypt"
+          export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
+          export AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
+          export RANLIB_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ranlib
+          export HOST_CC=gcc
+          export HOST_AR=ar
+          cargo build --release --target x86_64-pc-windows-gnu
+          cp target/x86_64-pc-windows-gnu/release/orvix.exe out-win-bin/orvix-windows-x86_64.exe
+          ls -lh out-win-bin/orvix-windows-x86_64.exe
+
+      - name: Save Windows EXE to cache
+        uses: actions/cache/save@v4
+        with:
+          path: out-win-bin
+          key: orvix-stress-winbin-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # ====================================================================
+  # 2b. Windows (native windows-latest real-web stress test)
+  # ====================================================================
+  windows:
+    name: Stress Test Windows
+    needs: [build-windows]
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore Windows EXE
+        uses: actions/cache/restore@v4
+        with:
+          path: out-win-bin
+          key: orvix-stress-winbin-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Run Windows real-web stress test
+        env:
+          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_CONCURRENCY: ${{ inputs.concurrency }}
+          INPUT_TIMEOUT: ${{ inputs.timeout }}
+          INPUT_SAMPLE: ${{ inputs.sample }}
+          INPUT_HTTPS_ONLY: ${{ inputs.https_only }}
+          INPUT_MODE: ${{ inputs.mode }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          ./out-win-bin/orvix-windows-x86_64.exe --version
+          $cleanLimit = ($env:INPUT_LIMIT -replace '[,_\s]', '')
+          if (-not $cleanLimit) { $cleanLimit = '0' }
+          $extra = @()
+          if ($env:INPUT_SAMPLE -eq 'true') { $extra += '--sample' }
+          if ($env:INPUT_HTTPS_ONLY -eq 'true') { $extra += '--https-only' }
+          python .github/scripts/web_stress_test.py `
+            --binary ./out-win-bin/orvix-windows-x86_64.exe `
+            --input tests/55000websites.txt `
+            --mode $env:INPUT_MODE `
+            --limit $cleanLimit `
+            -j $env:INPUT_CONCURRENCY `
+            --timeout $env:INPUT_TIMEOUT `
+            --out-dir out-stress-windows `
+            --progress-every 100 `
+            @extra
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Save Windows stress results to cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: out-stress-windows
+          key: orvix-stress-windows-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # ====================================================================
+  # 3. Android (aarch64-linux-android build + test-compile + ELF check)
+  # ====================================================================
+  android:
+    name: Verify Android (build + ELF)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential cmake ninja-build curl python3 perl file binutils
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: ${{ env.ANDROID_NDK_VER }}
+
+      - name: Install Rust & Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build (Android)
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android-aarch64
+          cache-on-failure: true
+
+      - name: Restore prebuilt Android static deps (zlib + brotli + OpenSSL)
+        id: android-deps-cache
+        uses: actions/cache@v4
+        with:
+          path: .android-deps/prefix
+          key: android-deps-ndk${{ env.ANDROID_NDK_VER }}-api${{ env.ANDROID_API }}-z${{ env.ZLIB_VER }}-b${{ env.BROTLI_VER }}-ssl${{ env.OPENSSL_VER }}
+
+      - name: Cross-compile Android static deps (only on cache miss)
+        if: steps.android-deps-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/.android-deps/prefix" "$PWD/.android-deps/src"
+          TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          export PATH="$TOOLCHAIN/bin:$PATH"
+          export CC="$TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang"
+          export CXX="$TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang++"
+          export AR="$TOOLCHAIN/bin/llvm-ar"
+          export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+          PREFIX="$PWD/.android-deps/prefix"
+          SRC="$PWD/.android-deps/src"
+
+          curl -fsSL "https://zlib.net/fossils/zlib-${ZLIB_VER}.tar.gz" | tar -xz -C "$SRC"
+          pushd "$SRC/zlib-${ZLIB_VER}"
+          CHOST=aarch64-linux-android ./configure --static --prefix="$PREFIX"
+          make -j"$(nproc)" && make install
+          popd
+
+          curl -fsSL "https://github.com/google/brotli/archive/refs/tags/v${BROTLI_VER}.tar.gz" | tar -xz -C "$SRC"
+          cmake -S "$SRC/brotli-${BROTLI_VER}" -B "$SRC/brotli-build" -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Android \
+            -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
+            -DCMAKE_ANDROID_NDK="$ANDROID_NDK_HOME" \
+            -DCMAKE_SYSTEM_VERSION="$ANDROID_API" \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DBROTLI_DISABLE_TESTS=ON
+          cmake --build "$SRC/brotli-build" --target install
+
+          curl -fsSL "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VER}/openssl-${OPENSSL_VER}.tar.gz" | tar -xz -C "$SRC"
+          pushd "$SRC/openssl-${OPENSSL_VER}"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          ./Configure android-arm64 -D__ANDROID_API__="$ANDROID_API" no-shared no-tests \
+            no-legacy no-cms no-ocsp no-ts no-srp no-psk no-idea no-rc2 no-rc4 no-rc5 \
+            no-bf no-cast no-seed no-camellia no-aria no-sm2 no-sm3 no-sm4 no-whirlpool \
+            no-ripemd no-md4 no-mdc2 no-comp no-engine no-dso \
+            --prefix="$PREFIX"
+          make -j"$(nproc)" build_libs
+          make install_dev
+          popd
+          rm -rf "$SRC"
+
+      - name: Build Android binary, compile tests & verify ELF
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p out-stress-android
+          TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          export PATH="$TOOLCHAIN/bin:$PATH"
+          export CC="$TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang"
+          export AR="$TOOLCHAIN/bin/llvm-ar"
+          export HOST_CC=gcc
+          export HOST_AR=ar
+          PREFIX="$PWD/.android-deps/prefix"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-L native=$PREFIX/lib -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon"
+          export CC_aarch64_linux_android="$CC"
+          export AR_aarch64_linux_android="$AR"
+
+          {
+            echo "=== Android test compile (--no-run) ==="
+            cargo test --workspace --target aarch64-linux-android --no-run --no-fail-fast
+            echo "=== Android release build ==="
+            cargo build --release --target aarch64-linux-android
+            cp target/aarch64-linux-android/release/orvix out-stress-android/orvix-android-aarch64
+            echo "=== ELF check ==="
+            file out-stress-android/orvix-android-aarch64
+            readelf -h out-stress-android/orvix-android-aarch64 | head -n 15
+            ls -lh out-stress-android/orvix-android-aarch64
+          } 2>&1 | tee out-stress-android/android-check.log
+
+          SIZE_BYTES=$(stat -c%s out-stress-android/orvix-android-aarch64)
+          cat > out-stress-android/summary.md <<EOF
+          - **Build:** PASS (\`${SIZE_BYTES}\` bytes, \`aarch64-linux-android\` ELF64 PIE)
+          - **Test compile (\`--no-run\`):** PASS
+          - **Note:** GitHub \`ubuntu-24.04\` (\`x86_64\`) cannot natively execute Android Bionic \`aarch64\` binaries. Run \`python3 .github/scripts/web_stress_test.py --binary orvix ...\` on an Android ARM64 / Termux device for live runtime stats.
+          EOF
+
+      - name: Save Android verification to cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: out-stress-android
+          key: orvix-stress-android-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # ====================================================================
+  # 4. Bundle Linux + Windows + Android into ONE ZIP -> Telegram
+  # ====================================================================
+  bundle:
+    name: Bundle All Platforms & Send to Telegram
+    needs: [linux, windows, android]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore Linux results
+        uses: actions/cache/restore@v4
+        with:
+          path: out-stress-linux
+          key: orvix-stress-linux-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Restore Windows results
+        uses: actions/cache/restore@v4
+        with:
+          path: out-stress-windows
+          key: orvix-stress-windows-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Restore Android verification
+        uses: actions/cache/restore@v4
+        with:
+          path: out-stress-android
+          key: orvix-stress-android-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Remove android binary from ZIP payload (keep logs + summary)
+        shell: bash
+        run: rm -f out-stress-android/orvix-android-aarch64
+
+      - name: Create combined ZIP & send to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_SEND_TG: ${{ inputs.send_telegram }}
+          LINUX_RES: ${{ needs.linux.result }}
+          WINDOWS_RES: ${{ needs.windows.result }}
+          ANDROID_RES: ${{ needs.android.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA="${GITHUB_SHA:0:7}"
+          CLEAN_LIMIT="${INPUT_LIMIT//,/}"
+          CLEAN_LIMIT="${CLEAN_LIMIT// /}"
+          CLEAN_LIMIT="${CLEAN_LIMIT:-0}"
+          EXTRA_FLAGS=()
+          if [ "$INPUT_SEND_TG" = "true" ] && [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHANNEL_ID:-}" ]; then
+            EXTRA_FLAGS+=(--send-telegram)
+          fi
+          python3 .github/scripts/web_stress_bundle.py \
+            --linux-dir out-stress-linux \
+            --windows-dir out-stress-windows \
+            --android-dir out-stress-android \
+            --linux-status "$LINUX_RES" \
+            --windows-status "$WINDOWS_RES" \
+            --android-status "$ANDROID_RES" \
+            --limit "$CLEAN_LIMIT" \
+            --zip-out "orvix-web-stress-all-platforms-${SHA}-${CLEAN_LIMIT}sites.zip" \
             "${EXTRA_FLAGS[@]}"

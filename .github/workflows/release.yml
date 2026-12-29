@@ -12,6 +12,7 @@ on:
       - "tests/55000websites.txt"
       - ".github/workflows/web-stress.yml"
       - ".github/scripts/web_stress_test.py"
+      - ".github/scripts/web_stress_bundle.py"
     tags:
       - "v*"
   workflow_dispatch:
