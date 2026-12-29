@@ -61,16 +61,16 @@ fn find_meta_charset_attr(preview: &str) -> Option<String> {
     let mut search = preview;
     while let Some(idx) = search.find("<meta") {
         let rest = &search[idx..];
-        let tag_end = rest.find('>').unwrap_or(rest.len());
-        let tag = &rest[..tag_end];
+        let tag_end = rest.find('>');
+        let tag = &rest[..tag_end.unwrap_or(rest.len())];
         if let Some(label) = attr_value(tag, "charset") {
             if !label.is_empty() {
                 return Some(label);
             }
         }
-        search = &rest[tag_end.min(rest.len().saturating_sub(1)).max(1)..];
-        if rest.len() <= 1 {
-            break;
+        match tag_end {
+            Some(gt) => search = &rest[gt + 1..],
+            None => break,
         }
     }
     None
@@ -80,8 +80,8 @@ fn find_http_equiv_content_type_charset(preview: &str) -> Option<String> {
     let mut search = preview;
     while let Some(idx) = search.find("<meta") {
         let rest = &search[idx..];
-        let tag_end = rest.find('>').unwrap_or(rest.len());
-        let tag = &rest[..tag_end];
+        let tag_end = rest.find('>');
+        let tag = &rest[..tag_end.unwrap_or(rest.len())];
         if attr_value(tag, "http-equiv")
             .map(|v| v.eq_ignore_ascii_case("content-type"))
             .unwrap_or(false)
@@ -95,9 +95,9 @@ fn find_http_equiv_content_type_charset(preview: &str) -> Option<String> {
                 }
             }
         }
-        search = &rest[tag_end.min(rest.len().saturating_sub(1)).max(1)..];
-        if rest.len() <= 1 {
-            break;
+        match tag_end {
+            Some(gt) => search = &rest[gt + 1..],
+            None => break,
         }
     }
     None
@@ -270,5 +270,21 @@ mod tests {
         let invalid_utf8 = decode_text(&[0xFF, b'a'], "text/plain");
         assert!(invalid_utf8.contains('a'));
         assert!(invalid_utf8.contains('\u{FFFD}'));
+    }
+
+    #[test]
+    fn unclosed_meta_tag_with_trailing_latin1_never_panics() {
+        // Reproduces panic from https://www.hyogo-park.or.jp where an unclosed `<meta`
+        // tag ends on a 2-byte UTF-8 sequence (e.g. Latin-1 0xE3 -> 'ã') inside preview.
+        let mut body = b"<meta name=\"description\" content=\"".to_vec();
+        body.extend(std::iter::repeat_n(b'a', 180));
+        body.push(0xE3);
+        let decoded = decode_text(&body, "text/html");
+        assert!(decoded.contains('ã'));
+
+        let mut equiv = b"<meta http-equiv=\"Content-Type\" content=\"foo".to_vec();
+        equiv.push(0xE3);
+        let decoded2 = decode_text(&equiv, "text/html");
+        assert!(decoded2.contains('ã'));
     }
 }

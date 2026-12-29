@@ -268,139 +268,87 @@ jobs:
           key: orvix-bin-android-${{ github.run_id }}-${{ github.run_attempt }}
 
   # ====================================================================
-  # 3. Windows (x86_64-pc-windows-gnu standalone static EXE) — parallel
+  # 3. Windows (native windows-latest MSYS2 static EXE + real deep tests)
   # ====================================================================
   windows:
     name: Build Windows
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install MinGW cross-compiler & tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq \
-            build-essential cmake ninja-build curl python3 perl file binutils \
-            gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+      - name: Setup MSYS2 MinGW-w64 & dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-brotli
+            mingw-w64-x86_64-python
 
       - name: Install Rust & Windows GNU target
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-gnu
 
-      - name: Cache Rust build (Windows GNU)
+      - name: Cache Rust build (Windows GNU native)
         uses: Swatinem/rust-cache@v2
         with:
-          key: windows-x86_64-gnu
+          key: windows-x86_64-msys2-static
           cache-on-failure: true
 
-      - name: Restore prebuilt Windows static deps (zlib + brotli + OpenSSL)
-        id: win-deps-cache
-        uses: actions/cache@v4
-        with:
-          path: .win-deps/prefix
-          key: win-deps-mingw64-z${{ env.ZLIB_VER }}-b${{ env.BROTLI_VER }}-ssl${{ env.OPENSSL_VER }}
-
-      - name: Cross-compile Windows static deps (only on cache miss)
-        if: steps.win-deps-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p out-windows "$PWD/.win-deps/prefix/bin" "$PWD/.win-deps/prefix/include" "$PWD/.win-deps/prefix/lib" "$PWD/.win-deps/src"
-          PREFIX="$PWD/.win-deps/prefix"
-          SRC="$PWD/.win-deps/src"
-          WCC=x86_64-w64-mingw32-gcc
-
-          {
-            echo "=== Building Windows static zlib ${ZLIB_VER} ==="
-            curl -fsSL "https://zlib.net/fossils/zlib-${ZLIB_VER}.tar.gz" | tar -xz -C "$SRC"
-            pushd "$SRC/zlib-${ZLIB_VER}"
-            make -f win32/Makefile.gcc \
-              PREFIX=x86_64-w64-mingw32- \
-              BINARY_PATH="$PREFIX/bin" \
-              INCLUDE_PATH="$PREFIX/include" \
-              LIBRARY_PATH="$PREFIX/lib" \
-              -j"$(nproc)" install
-            popd
-
-            echo "=== Building Windows static brotli ${BROTLI_VER} ==="
-            curl -fsSL "https://github.com/google/brotli/archive/refs/tags/v${BROTLI_VER}.tar.gz" | tar -xz -C "$SRC"
-            cmake -S "$SRC/brotli-${BROTLI_VER}" -B "$SRC/brotli-build" -G Ninja \
-              -DCMAKE_SYSTEM_NAME=Windows \
-              -DCMAKE_C_COMPILER="$WCC" \
-              -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
-              -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-              -DBUILD_SHARED_LIBS=OFF \
-              -DBROTLI_DISABLE_TESTS=ON
-            cmake --build "$SRC/brotli-build" --target install
-
-            echo "=== Building Windows static OpenSSL ${OPENSSL_VER} ==="
-            curl -fsSL "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VER}/openssl-${OPENSSL_VER}.tar.gz" | tar -xz -C "$SRC"
-            pushd "$SRC/openssl-${OPENSSL_VER}"
-            ./Configure mingw64 --cross-compile-prefix=x86_64-w64-mingw32- \
-              no-shared no-tests \
-              no-legacy no-cms no-ocsp no-ts no-srp no-psk no-idea no-rc2 no-rc4 no-rc5 \
-              no-bf no-cast no-seed no-camellia no-aria no-sm2 no-sm3 no-sm4 no-whirlpool \
-              no-ripemd no-md4 no-mdc2 no-comp no-engine no-dso \
-              --prefix="$PREFIX" --libdir=lib
-            make -j"$(nproc)" build_libs
-            make install_dev
-            popd
-          } 2>&1 | tee out-windows/build-windows.log
-          rm -rf "$SRC"
-
-      - name: Build standalone Windows EXE & verify PE
-        shell: bash
+      - name: Build standalone Windows EXE (static OpenSSL/zlib/brotli)
+        shell: msys2 {0}
         run: |
           set -euo pipefail
           mkdir -p out-windows
-          PREFIX="$PWD/.win-deps/prefix"
-          WCC=x86_64-w64-mingw32-gcc
-          WAR=x86_64-w64-mingw32-ar
-          WRANLIB=x86_64-w64-mingw32-ranlib
-
-          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$WCC"
-          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=$PREFIX/lib -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon -l ws2_32 -l crypt32 -l gdi32 -l advapi32 -l user32 -l bcrypt"
-          export CC_x86_64_pc_windows_gnu="$WCC"
-          export AR_x86_64_pc_windows_gnu="$WAR"
-          export RANLIB_x86_64_pc_windows_gnu="$WRANLIB"
+          export CC=gcc
+          export AR=ar
           export HOST_CC=gcc
           export HOST_AR=ar
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=/mingw64/lib -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon -l ws2_32 -l crypt32 -l gdi32 -l advapi32 -l user32 -l bcrypt"
 
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" || "${GITHUB_REF}" == refs/tags/* ]]; then
             {
-              echo "=== Pre-build test compile: Windows (tag/manual) ==="
-              cargo test --workspace --target x86_64-pc-windows-gnu --no-run --no-fail-fast
+              echo "=== Pre-build tests: Windows x86_64 (tag/manual) ==="
+              cargo test --workspace --target x86_64-pc-windows-gnu --no-fail-fast
             } 2>&1 | tee out-windows/pre-test-windows.log
           else
-            echo "Skipped Windows --no-run test compile on fast branch push (runs on v* tags & manual)." > out-windows/pre-test-windows.log
+            echo "Skipped Windows cargo test on fast branch push (runs on v* tags & manual)." > out-windows/pre-test-windows.log
           fi
 
           {
-            echo "=== Building standalone orvix.exe (zero external DLLs) ==="
+            echo "=== Building standalone static orvix.exe (zero extra DLLs) ==="
             cargo build --release --target x86_64-pc-windows-gnu
             cp target/x86_64-pc-windows-gnu/release/orvix.exe out-windows/orvix-windows-x86_64.exe
-            file out-windows/orvix-windows-x86_64.exe || true
+            echo "=== PE DLL imports ==="
+            objdump -p out-windows/orvix-windows-x86_64.exe | grep "DLL Name" || true
+            if objdump -p out-windows/orvix-windows-x86_64.exe | grep -iE "DLL Name:.*(libssl|libcrypto|zlib|libbrotli|libgcc|libstdc|libwinpthread)"; then
+              echo "ERROR: unexpected non-system DLL dependency found!"
+              exit 1
+            fi
             ls -lh out-windows/orvix-windows-x86_64.exe
-          } 2>&1 | tee -a out-windows/build-windows.log
+          } 2>&1 | tee out-windows/build-windows.log
 
-          {
-            echo "=== PE check ==="
-            file out-windows/orvix-windows-x86_64.exe || true
-            x86_64-w64-mingw32-objdump -p out-windows/orvix-windows-x86_64.exe | grep "DLL Name" || true
-          } 2>&1 | tee out-windows/post-test-windows.log
-
-          python3 .github/scripts/deep_test.py \
-            --platform windows-x86_64 \
-            --report-only \
-            --pre-log out-windows/pre-test-windows.log \
-            --pre-note "Cross-compiled test suite runs on v* tags & manual dispatch for ultra-fast pushes." \
-            --post-note "Standalone static PE32+ executable (OpenSSL, zlib, brotli statically linked — zero extra DLLs)." \
-            --binary windows=out-windows/orvix-windows-x86_64.exe \
-            --out out-windows/result-windows-x86_64.md
+      - name: Post-build deep tests (standalone EXE without /mingw64/bin on PATH)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:Path = ($env:Path -split ';' | Where-Object { $_ -notmatch 'msys64\\mingw64\\bin' }) -join ';'
+          ./out-windows/orvix-windows-x86_64.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "orvix.exe --version failed with exit $LASTEXITCODE" }
+          python .github/scripts/deep_test.py `
+            --platform windows-x86_64 `
+            --pre-log out-windows/pre-test-windows.log `
+            --binary windows=out-windows/orvix-windows-x86_64.exe `
+            --out out-windows/result-windows-x86_64.md `
+            2>&1 | Tee-Object -FilePath out-windows/post-test-windows.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Save Windows output to temporary cache (no GitHub Artifacts)
         if: always()
@@ -408,6 +356,7 @@ jobs:
         with:
           path: out-windows
           key: orvix-bin-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
 
   # ====================================================================
   # 4. Ultra-fast 10s bundler — ONE single ZIP to Telegram
@@ -438,6 +387,7 @@ jobs:
         with:
           path: out-windows
           key: orvix-bin-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
 
       - name: Send ALL-IN-ONE ZIP (or Error ZIP) to Telegram
         env:

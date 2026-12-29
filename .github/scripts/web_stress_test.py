@@ -264,13 +264,21 @@ def main() -> int:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Detect binary version
+    # Detect binary version and fail fast if binary crashes on startup (e.g. 0xC0000005)
     ver_str = "unknown"
     try:
-        v = subprocess.run([args.binary, "--version"], capture_output=True, text=True, timeout=5)
+        v = subprocess.run([args.binary, "--version"], capture_output=True, text=True, timeout=10)
+        if v.returncode != 0:
+            print(
+                f"ERROR: binary startup check failed (`{args.binary} --version` exited {v.returncode}): "
+                f"{(v.stderr or v.stdout).strip()}",
+                file=sys.stderr,
+            )
+            return 1
         ver_str = (v.stdout or v.stderr).strip() or "unknown"
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"ERROR: failed to execute `{args.binary} --version`: {exc}", file=sys.stderr)
+        return 1
 
     all_urls = extract_urls(input_path, https_only=args.https_only)
     selected = select_urls(all_urls, limit=args.limit, offset=args.offset, sample=args.sample)
