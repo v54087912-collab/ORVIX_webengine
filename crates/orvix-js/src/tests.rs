@@ -1299,3 +1299,36 @@ fn indexed_db_in_memory_roundtrip() {
     assert!(out.contains(r#""got":"beta""#), "{out}");
     assert!(out.contains(r#""count":2"#), "{out}");
 }
+
+#[test]
+fn broadcast_channel_and_ui_event_constructors() {
+    let mut rt = JsRuntime::new(JsConfig::default()).expect("init js runtime");
+    let mut client = make_client(true);
+    let mut doc = parse_html(
+        r#"<html><body><pre id="out"></pre><script>
+          const a = new BroadcastChannel("sync");
+          const b = new BroadcastChannel("sync");
+          let got = null;
+          b.onmessage = (e) => {
+            got = e.data && e.data.msg;
+            a.close();
+            b.close();
+            document.getElementById("out").textContent = JSON.stringify({
+              got,
+              pe: new PointerEvent("pointerdown", { pointerType: "mouse" }).pointerType,
+              ke: new KeyboardEvent("keydown", { key: "Enter" }).key,
+              et: typeof EventTarget === "function",
+            });
+          };
+          a.postMessage({ msg: "ok" });
+        </script></body></html>"#,
+    );
+    let stats = rt.execute_page_scripts(&mut doc, &mut client, "https://example.org/");
+    rt.flush_timers(&mut doc, &mut client, "https://example.org/", 100);
+    assert_eq!(stats.scripts_failed, 0, "stats={stats:?}");
+    let out = doc.text_content(doc.get_element_by_id_within(doc.root, "out").unwrap());
+    assert!(out.contains(r#""got":"ok""#), "{out}");
+    assert!(out.contains(r#""pe":"mouse""#), "{out}");
+    assert!(out.contains(r#""ke":"Enter""#), "{out}");
+    assert!(out.contains(r#""et":true"#), "{out}");
+}

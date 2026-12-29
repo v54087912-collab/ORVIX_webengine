@@ -3112,6 +3112,94 @@
         }
     }
 
+    class EventTarget extends IDBEventTarget {}
+
+    class MouseEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.clientX = Number(init.clientX) || 0;
+            this.clientY = Number(init.clientY) || 0;
+            this.button = init.button | 0;
+            this.buttons = init.buttons | 0;
+            this.ctrlKey = !!init.ctrlKey;
+            this.shiftKey = !!init.shiftKey;
+            this.altKey = !!init.altKey;
+            this.metaKey = !!init.metaKey;
+        }
+    }
+
+    class PointerEvent extends MouseEvent {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.pointerId = init.pointerId | 0;
+            this.pointerType = init.pointerType === undefined ? "" : String(init.pointerType);
+            this.isPrimary = init.isPrimary === undefined ? true : !!init.isPrimary;
+        }
+    }
+
+    class KeyboardEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.key = init.key === undefined ? "" : String(init.key);
+            this.code = init.code === undefined ? "" : String(init.code);
+            this.keyCode = init.keyCode | 0;
+            this.ctrlKey = !!init.ctrlKey;
+            this.shiftKey = !!init.shiftKey;
+            this.altKey = !!init.altKey;
+            this.metaKey = !!init.metaKey;
+        }
+    }
+
+    class FocusEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.relatedTarget = init.relatedTarget || null;
+        }
+    }
+
+    class InputEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.data = init.data === undefined ? null : String(init.data);
+            this.inputType = init.inputType === undefined ? "" : String(init.inputType);
+        }
+    }
+
+    const broadcastChannels = new Map();
+    class BroadcastChannel extends IDBEventTarget {
+        constructor(name) {
+            super();
+            this.name = String(name);
+            this.onmessage = null;
+            this.onmessageerror = null;
+            this._closed = false;
+            if (!broadcastChannels.has(this.name)) broadcastChannels.set(this.name, new Set());
+            broadcastChannels.get(this.name).add(this);
+        }
+        postMessage(message) {
+            if (this._closed) throw new DOMException("Channel is closed", "InvalidStateError");
+            const peers = broadcastChannels.get(this.name);
+            if (!peers) return;
+            const cloned = structuredCloneFn(message);
+            setTimeoutFn(() => {
+                peers.forEach((peer) => {
+                    if (peer === this || peer._closed) return;
+                    const ev = new Event("message");
+                    ev.data = cloned;
+                    ev.origin = locationObj.origin;
+                    ev.target = peer;
+                    ev.currentTarget = peer;
+                    peer.dispatchEvent(ev);
+                });
+            }, 0);
+        }
+        close() {
+            this._closed = true;
+            const peers = broadcastChannels.get(this.name);
+            if (peers) peers.delete(this);
+        }
+    }
+
     // --- Wire global window object ---
     const windowObj = globalThis;
     windowObj.window = windowObj;
@@ -3137,7 +3225,14 @@
     windowObj.DOMStringList = DOMStringList;
     Object.setPrototypeOf(indexedDBObj, IDBFactory.prototype);
     windowObj.console = consoleObj;
+    windowObj.EventTarget = EventTarget;
     windowObj.Event = Event;
+    windowObj.MouseEvent = MouseEvent;
+    windowObj.PointerEvent = PointerEvent;
+    windowObj.KeyboardEvent = KeyboardEvent;
+    windowObj.FocusEvent = FocusEvent;
+    windowObj.InputEvent = InputEvent;
+    windowObj.BroadcastChannel = BroadcastChannel;
     windowObj.CustomEvent = CustomEvent;
     windowObj.PopStateEvent = PopStateEvent;
     windowObj.ErrorEvent = ErrorEvent;
