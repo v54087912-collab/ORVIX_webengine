@@ -1222,6 +1222,8 @@ fn text_encoder_decoder_abort_controller_clone_and_canvas() {
             ctx.restore();
             const dataUrl = document.getElementById("c").toDataURL();
             const iframeWin = document.getElementById("f").contentWindow;
+            const notIFrame = !(document.getElementById("out") instanceof HTMLIFrameElement);
+            const svgCtor = typeof SVGElement === "function";
 
             document.getElementById("out").textContent = JSON.stringify({
               roundTripOk: roundTrip === sample,
@@ -1232,7 +1234,7 @@ fn text_encoder_decoder_abort_controller_clone_and_canvas() {
               cloneOk: cloned.a[1] === 2 && cloned.m.get("k") === "v",
               canvasWidthOk: w > 0,
               pngUrl: dataUrl.startsWith("data:image/png;base64,"),
-              iframeSafe: iframeWin === null,
+              iframeSafe: iframeWin === null && notIFrame && svgCtor,
               domExc: new DOMException("stop", "AbortError").name,
             });
           </script>

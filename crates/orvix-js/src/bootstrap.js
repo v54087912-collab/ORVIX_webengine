@@ -2657,8 +2657,36 @@
     windowObj.matchMedia = matchMediaFn;
     windowObj.getComputedStyle = getComputedStyleFn;
     windowObj.crypto = cryptoObj;
+    class HTMLIFrameElement extends Element {}
+    class HTMLInputElement extends Element {}
+    class HTMLTextAreaElement extends Element {}
+    class HTMLSelectElement extends Element {}
+    class HTMLButtonElement extends Element {}
+    class HTMLFormElement extends Element {}
+    class HTMLAnchorElement extends Element {}
+    class HTMLImageElement extends Element {}
+    class HTMLCanvasElement extends Element {}
+    class HTMLVideoElement extends Element {}
+    class HTMLAudioElement extends Element {}
+    class HTMLStyleElement extends Element {}
+    class HTMLLinkElement extends Element {}
+    class SVGElement extends Element {}
     windowObj.HTMLScriptElement = Element;
     windowObj.HTMLElement = Element;
+    windowObj.HTMLIFrameElement = HTMLIFrameElement;
+    windowObj.HTMLInputElement = HTMLInputElement;
+    windowObj.HTMLTextAreaElement = HTMLTextAreaElement;
+    windowObj.HTMLSelectElement = HTMLSelectElement;
+    windowObj.HTMLButtonElement = HTMLButtonElement;
+    windowObj.HTMLFormElement = HTMLFormElement;
+    windowObj.HTMLAnchorElement = HTMLAnchorElement;
+    windowObj.HTMLImageElement = HTMLImageElement;
+    windowObj.HTMLCanvasElement = HTMLCanvasElement;
+    windowObj.HTMLVideoElement = HTMLVideoElement;
+    windowObj.HTMLAudioElement = HTMLAudioElement;
+    windowObj.HTMLStyleElement = HTMLStyleElement;
+    windowObj.HTMLLinkElement = HTMLLinkElement;
+    windowObj.SVGElement = SVGElement;
     windowObj.defaultView = windowObj;
     documentObj.defaultView = windowObj;
     windowObj.btoa = btoaFn;
@@ -2698,7 +2726,10 @@
             try {
                 entry.fn.apply(windowObj, entry.args);
             } catch (err) {
-                console.error(err && err.stack ? String(err.stack) : String(err));
+                const msg = err && err.message
+                    ? (err.name ? err.name + ": " + err.message : String(err.message))
+                    : String(err);
+                console.error(err && err.stack ? msg + "\n" + String(err.stack) : msg);
             }
         },
     };
