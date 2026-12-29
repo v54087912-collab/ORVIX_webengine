@@ -446,6 +446,38 @@ fn file_and_data_urls() {
 }
 
 #[test]
+fn conditional_get_sends_validators_and_returns_304() {
+    let (base, handle) = spawn_multi_mock_server(2, |i, req| {
+        if i == 0 {
+            b"HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nLast-Modified: Mon, 01 Jan 2024 00:00:00 GMT\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello".to_vec()
+        } else {
+            let lower = req.to_ascii_lowercase();
+            assert!(lower.contains("if-none-match: \"v1\""), "missing If-None-Match: {req}");
+            assert!(
+                lower.contains("if-modified-since: mon, 01 jan 2024 00:00:00 gmt"),
+                "missing If-Modified-Since: {req}"
+            );
+            b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n".to_vec()
+        }
+    });
+    let mut client = HttpClient::new(PrivacyPolicy::default());
+    let first = client.get_conditional(&format!("{}/page", base), None, None).unwrap();
+    assert_eq!(first.status, 200);
+    assert_eq!(first.text(), "hello");
+
+    let second = client
+        .get_conditional(
+            &format!("{}/page", base),
+            Some("\"v1\""),
+            Some("Mon, 01 Jan 2024 00:00:00 GMT"),
+        )
+        .unwrap();
+    handle.join().unwrap();
+    assert_eq!(second.status, 304);
+    assert!(second.body.is_empty());
+}
+
+#[test]
 fn mock_too_many_redirects_and_no_referrer_policy() {
     let (base, handle) = spawn_multi_mock_server(3, |_, _| {
         b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\n\r\n".to_vec()

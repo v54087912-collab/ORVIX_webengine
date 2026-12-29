@@ -1303,7 +1303,7 @@ struct Declaration {
 #[derive(Clone, Debug)]
 struct Rule {
     selector: ComplexSelector,
-    declarations: Vec<Declaration>,
+    declarations: std::sync::Arc<[Declaration]>,
     order: u32,
 }
 
@@ -1399,14 +1399,14 @@ fn parse_stylesheet_block(
         let decl_text = &css[i + 1..block_end];
         i = (block_end + 1).min(len);
 
-        let declarations = parse_declarations(decl_text);
+        let declarations: std::sync::Arc<[Declaration]> = parse_declarations(decl_text).into();
         if declarations.is_empty() {
             continue;
         }
         for selector in parse_selector_list(sel_text) {
             rules.push(Rule {
                 selector,
-                declarations: declarations.clone(),
+                declarations: std::sync::Arc::clone(&declarations),
                 order: *next_order,
             });
             *next_order += 1;
@@ -2007,7 +2007,7 @@ fn apply_styles_from_roots(
                                 tag_count,
                                 order: rule.order.saturating_add(offset),
                             };
-                            for decl in &rule.declarations {
+                            for decl in rule.declarations.iter() {
                                 winners.apply_decl(decl, prio);
                             }
                         }

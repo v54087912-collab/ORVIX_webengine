@@ -123,6 +123,24 @@ impl HttpClient {
         self.fetch("GET", url, &[], None)
     }
 
+    /// Perform a conditional GET using cached `ETag` and/or `Last-Modified` validators.
+    /// Servers with unchanged content respond with HTTP `304` and an empty body.
+    pub fn get_conditional(
+        &mut self,
+        url: &str,
+        etag: Option<&str>,
+        last_modified: Option<&str>,
+    ) -> Result<Response> {
+        let mut headers = Vec::with_capacity(2);
+        if let Some(tag) = etag.map(str::trim).filter(|s| !s.is_empty()) {
+            headers.push(("If-None-Match".to_string(), tag.to_string()));
+        }
+        if let Some(lm) = last_modified.map(str::trim).filter(|s| !s.is_empty()) {
+            headers.push(("If-Modified-Since".to_string(), lm.to_string()));
+        }
+        self.fetch("GET", url, &headers, None)
+    }
+
     pub fn post_form(&mut self, url: &str, fields: &[(String, String)]) -> Result<Response> {
         let body = encode_form(fields).into_bytes();
         let headers = vec![(

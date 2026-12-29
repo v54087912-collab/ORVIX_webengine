@@ -1174,3 +1174,113 @@ fn dom_only_fast_path_works_without_snapshot() {
     let (sel_text, _) = session.extract_selector(".price");
     assert!(sel_text.contains("$77"));
 }
+
+#[test]
+fn http_scrape_endpoint_returns_structured_json_and_chunks() {
+    let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let addr = format!("127.0.0.1:{}", port);
+    let addr_srv = addr.clone();
+
+    let server_thread = thread::spawn(move || {
+        let mut s = BrowserSession::new(SessionConfig::for_profile(RuntimeProfile::Ai));
+        run_http_server(&mut s, &addr_srv, None).unwrap();
+    });
+
+    let mut connected = false;
+    for _ in 0..50 {
+        if TcpStream::connect(&addr).is_ok() {
+            connected = true;
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(connected, "server did not start listening");
+
+    fn raw_req(addr: &str, req: &str) -> String {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.write_all(req.as_bytes()).unwrap();
+        s.flush().unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    fn split_http_body(resp: &str) -> &str {
+        resp.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("")
+    }
+
+    // Missing 'url' returns 400.
+    let bad_body = r#"{"selector":".price"}"#;
+    let bad_resp = raw_req(
+        &addr,
+        &format!(
+            "POST /scrape HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            bad_body.len(),
+            bad_body
+        ),
+    );
+    assert!(bad_resp.starts_with("HTTP/1.1 400"), "got {bad_resp}");
+
+    // Valid scrape with selector, max_chars, and chunking.
+    let ok_body = r#"{"url":"data:text/html,<head><title>Scrape</title><meta name='description' content='Demo'></head><body><main><p class='price'>$49.99</p><p>Extra paragraph that should be excluded by selector.</p></main></body>","selector":".price","chunk":4}"#;
+    let ok_resp = raw_req(
+        &addr,
+        &format!(
+            "POST /scrape HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            ok_body.len(),
+            ok_body
+        ),
+    );
+    assert!(ok_resp.starts_with("HTTP/1.1 200"), "got {ok_resp}");
+    let json = parse_json(split_http_body(&ok_resp)).unwrap();
+    assert_eq!(json.get_bool("ok"), Some(true));
+    assert_eq!(json.get_str("title"), Some("Scrape"));
+    assert_eq!(json.get_bool("spa_shell"), Some(false));
+    let md = json.get_str("markdown").unwrap();
+    assert!(md.contains("$49.99"), "md={md}");
+    assert!(!md.contains("Extra paragraph"), "selector should filter output: {md}");
+    assert_eq!(
+        json.get("meta").unwrap().get_str("description"),
+        Some("Demo")
+    );
+    assert!(json.get("chunks").unwrap().as_array().unwrap().len() >= 1);
+    assert!(json.get_u64("elapsed_ms").is_some());
+    assert!(json.get_u64("rss_kb").is_some());
+
+    // max_tokens truncation works without selector.
+    let trunc_body = r#"{"url":"data:text/html,<main><p>ABCDEFGHIJKLMNOPQRSTUVWXYZ</p></main>","max_tokens":2}"#;
+    let trunc_resp = raw_req(
+        &addr,
+        &format!(
+            "POST /scrape HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            trunc_body.len(),
+            trunc_body
+        ),
+    );
+    assert!(trunc_resp.starts_with("HTTP/1.1 200"), "got {trunc_resp}");
+    let trunc_json = parse_json(split_http_body(&trunc_resp)).unwrap();
+    let trunc_md = trunc_json.get_str("markdown").unwrap();
+    assert!(
+        trunc_md.trim_start().starts_with("ABCDEFGH"),
+        "max_tokens=2 => first 8 chars kept, got {trunc_md:?}"
+    );
+    assert!(
+        !trunc_md.contains("IJKLMN") && trunc_md.contains("[truncated]"),
+        "expected truncation marker after 8 chars, got {trunc_md:?}"
+    );
+
+    // Stop server cleanly.
+    let quit_body = r#"{"cmd":"quit"}"#;
+    let quit_resp = raw_req(
+        &addr,
+        &format!(
+            "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            quit_body.len(),
+            quit_body
+        ),
+    );
+    assert!(quit_resp.starts_with("HTTP/1.1 200"), "got {quit_resp}");
+    server_thread.join().unwrap();
+}

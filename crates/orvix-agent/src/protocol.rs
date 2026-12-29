@@ -2,12 +2,13 @@
 
 use std::io::{self, BufRead, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use orvix_dom::{chunk_markdown, truncate_to_chars};
 use orvix_js::JsError;
 
 use crate::json::{parse_json, stringify, JsonValue};
-use crate::session::{AgentError, BrowserSession};
+use crate::session::{read_rss_kb, AgentError, BrowserSession};
 
 /// Maximum HTTP request body size accepted by the control server (1 MiB).
 pub const MAX_HTTP_BODY_BYTES: usize = 1024 * 1024;
@@ -624,6 +625,81 @@ fn handle_http_connection(
                 ),
             ]);
             let resp = handle_request(session, &req);
+            let _ = write_http_response(stream, 200, "OK", &stringify(&resp));
+            false
+        }
+        ("POST", "/scrape") => {
+            let body_str = match std::str::from_utf8(&parsed.body) {
+                Ok(s) => s,
+                Err(_) => {
+                    let body = stringify(&make_err(None, "parse_error", "request body is not valid UTF-8"));
+                    let _ = write_http_response(stream, 400, "Bad Request", &body);
+                    return false;
+                }
+            };
+            let req = match parse_json(body_str) {
+                Ok(v) => v,
+                Err(e) => {
+                    let body = stringify(&make_err(None, "parse_error", e.to_string()));
+                    let _ = write_http_response(stream, 400, "Bad Request", &body);
+                    return false;
+                }
+            };
+            let Some(url) = req.get_str("url") else {
+                let body = stringify(&make_err(None, "invalid_params", "missing required string field 'url'"));
+                let _ = write_http_response(stream, 400, "Bad Request", &body);
+                return false;
+            };
+            let t0 = Instant::now();
+            if let Err(e) = session.navigate(url) {
+                let err_obj = JsonValue::object(vec![
+                    ("url", JsonValue::string(url)),
+                    ("ok", JsonValue::Bool(false)),
+                    ("error", JsonValue::string(e.to_string())),
+                    ("elapsed_ms", JsonValue::Number(t0.elapsed().as_millis() as f64)),
+                ]);
+                let _ = write_http_response(stream, 502, "Bad Gateway", &stringify(&err_obj));
+                return false;
+            }
+            let selector = req.get_str("selector");
+            let max_chars = req
+                .get_usize("max_chars")
+                .or_else(|| req.get_usize("max_tokens").map(|t| t.saturating_mul(4)));
+            let chunk_size = req.get_usize("chunk");
+
+            let raw_md = match selector {
+                Some(sel) => session.extract_selector(sel).1,
+                None => session
+                    .snapshot
+                    .as_ref()
+                    .map(|s| s.markdown.clone())
+                    .unwrap_or_default(),
+            };
+            let markdown = match max_chars {
+                Some(n) => truncate_to_chars(&raw_md, n),
+                None => raw_md,
+            };
+            let mut fields = vec![
+                ("url", JsonValue::string(&session.current_url)),
+                ("ok", JsonValue::Bool(true)),
+                ("status", JsonValue::Number(session.current_status as f64)),
+                ("title", JsonValue::string(&session.document_title())),
+                ("spa_shell", JsonValue::Bool(session.is_spa_shell())),
+                ("markdown", JsonValue::string(&markdown)),
+                ("meta", session.structured_data_json()),
+                ("elapsed_ms", JsonValue::Number(t0.elapsed().as_millis() as f64)),
+                ("rss_kb", JsonValue::Number(read_rss_kb() as f64)),
+            ];
+            if let Some(cs) = chunk_size {
+                if cs > 0 {
+                    let chunks = chunk_markdown(&markdown, cs)
+                        .into_iter()
+                        .map(JsonValue::string)
+                        .collect();
+                    fields.push(("chunks", JsonValue::Array(chunks)));
+                }
+            }
+            let resp = JsonValue::object(fields);
             let _ = write_http_response(stream, 200, "OK", &stringify(&resp));
             false
         }
