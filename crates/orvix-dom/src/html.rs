@@ -508,7 +508,10 @@ pub fn decode_entities(input: &str) -> String {
         let after_amp = &rest[amp + 1..];
         // Find ';' within a reasonable entity length (max 16 bytes)
         let semi_limit = after_amp.len().min(16);
-        if let Some(semi) = after_amp[..semi_limit].find(';') {
+        if let Some(semi) = after_amp.as_bytes()[..semi_limit]
+            .iter()
+            .position(|&b| b == b';')
+        {
             let entity = &after_amp[..semi];
             if let Some(decoded) = decode_single_entity(entity) {
                 out.push_str(&decoded);
@@ -676,6 +679,10 @@ mod tests {
         );
         assert_eq!(decode_entities("&#x1F600; &#999999999; &#xD800;"), "😀 \u{FFFD} \u{FFFD}");
         assert_eq!(decode_entities("a & b"), "a & b");
+        // Multi-byte UTF-8 char straddling the 16-byte lookahead boundary must not panic.
+        assert_eq!(decode_entities("a & 1234567890123—;ok"), "a & 1234567890123—;ok");
+        assert_eq!(decode_entities("&123456789012345😀; &amp;"), "&123456789012345😀; &");
+        assert_eq!(decode_entities("Cloudflare & MDN — docs 😀"), "Cloudflare & MDN — docs 😀");
     }
 
     #[test]
