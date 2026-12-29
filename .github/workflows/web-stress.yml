@@ -1,0 +1,118 @@
+name: Real-Web Stress Test (Telegram ZIP)
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Number of sites to test (0 = all ~95,700)"
+        required: true
+        default: "1000"
+        type: string
+      concurrency:
+        description: "Parallel worker count (-j)"
+        required: true
+        default: "24"
+        type: string
+      timeout:
+        description: "Per-site timeout in seconds"
+        required: true
+        default: "8"
+        type: string
+      sample:
+        description: "Evenly sample across entire file"
+        required: true
+        default: true
+        type: boolean
+      https_only:
+        description: "Test https:// URLs only"
+        required: true
+        default: true
+        type: boolean
+      mode:
+        description: "ORVIX command mode"
+        required: true
+        default: "data"
+        type: choice
+        options:
+          - data
+          - get
+      send_telegram:
+        description: "Send result ZIP to Telegram"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  stress-test:
+    name: Stress Test websites.txt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libssl-dev zlib1g-dev libbrotli-dev python3
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-x86_64
+          cache-on-failure: true
+
+      - name: Build Linux release binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release
+          ./target/release/orvix --version
+
+      - name: Run Real-Web Stress Test & Send ZIP to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_CONCURRENCY: ${{ inputs.concurrency }}
+          INPUT_TIMEOUT: ${{ inputs.timeout }}
+          INPUT_SAMPLE: ${{ inputs.sample }}
+          INPUT_HTTPS_ONLY: ${{ inputs.https_only }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_SEND_TG: ${{ inputs.send_telegram }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA_FLAGS=()
+          if [ "$INPUT_SAMPLE" = "true" ]; then
+            EXTRA_FLAGS+=(--sample)
+          fi
+          if [ "$INPUT_HTTPS_ONLY" = "true" ]; then
+            EXTRA_FLAGS+=(--https-only)
+          fi
+          if [ "$INPUT_SEND_TG" = "true" ] && [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHANNEL_ID:-}" ]; then
+            EXTRA_FLAGS+=(--send-telegram)
+          fi
+          SHA="${GITHUB_SHA:0:7}"
+          python3 .github/scripts/web_stress_test.py \
+            --binary ./target/release/orvix \
+            --input tests/55000websites.txt \
+            --mode "$INPUT_MODE" \
+            --limit "$INPUT_LIMIT" \
+            -j "$INPUT_CONCURRENCY" \
+            --timeout "$INPUT_TIMEOUT" \
+            --out-dir out-web-stress \
+            --zip-out "out-web-stress/orvix-web-stress-${SHA}-${INPUT_LIMIT}sites.zip" \
+            --progress-every 100 \
+            "${EXTRA_FLAGS[@]}"
