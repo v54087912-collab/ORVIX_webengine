@@ -1,6 +1,6 @@
 # ORVIX
 
-> ORVIX is an ultra-fast, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies. 3.08 MiB binary, 5.5 MiB RSS in AI mode, zero-key web search (`orvix search`), built-in self-updater, sandboxed QuickJS-ng (64 MiB soft cap with OOM auto-escalation up to 256 MiB / 128 MiB Android, 8 s timeout), and a 20-tool MCP server.
+> ORVIX is an ultra-fast, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies. 3.32 MiB binary, 5.6 MiB RSS in AI mode, zero-key web search (`orvix search`), built-in self-updater, sandboxed QuickJS-ng (64 MiB soft cap with OOM auto-escalation up to 256 MiB / 128 MiB Android, 8 s timeout, modern SPA/Next.js/Tailwind v4 support), and a 20-tool MCP server.
 
 ## One-Line Install
 - Linux / Android Termux: `curl -fsSL https://orvixweb.pages.dev/install.sh | sh`
@@ -35,11 +35,14 @@
   `orvix mcp`
 
 ## Key Benchmarks (Verified)
-- Binary size: 3.08 MiB (Linux default) / 3.11 MiB (Linux visual) / 6.96 MiB (Android ARM64) / 9.02 MiB (Windows standalone single EXE, zero DLLs)
-- RSS memory (Linux AI mode): 5.5 MiB (default) / 6.3 MiB (visual)
+- Binary size: 3.32 MiB (Linux default) / 3.34 MiB (Linux visual) / 7.19 MiB (Android ARM64) / 9.25 MiB (Windows standalone single EXE, zero DLLs)
+- RSS memory (Linux AI mode): 5.6 MiB (default) / 6.3 MiB (visual)
+- Live SPA verification (zero errors/warnings): `react.dev` (Next.js, 382 ms, 30.2 MiB RSS, 91 links), `tgdriveo.pages.dev` (React 19 + Dexie + Firebase + Tailwind v4 + lazy Login chunk)
+- Modern Web APIs & CSS: `import.meta.url`/`resolve`, `<script type="importmap">`, `TextEncoder`/`TextDecoder`, `AbortController`, in-memory `indexedDB`/`IDB*`, `BroadcastChannel`, `MessageChannel`, `createElementNS`, `isEqualNode`, Tailwind v4 `@layer`, `calc()`, `vw`/`vh`/`dvh`, parent-relative `<img>` %
+- Tests: 440 / 440 unit & integration tests PASS (Linux default + visual), 18 / 18 Windows post-build deep tests PASS
 - Heavy CSS RSS (`--css`, Arc CoW custom properties): Wikipedia 29.3 MiB (9.7x lower), GitHub 36.3 MiB (12.8x lower)
 - Warm REST `POST /scrape`: 19 ms (keep-alive + DNS/TLS pool reuse)
 - Parallel REST `POST /batch`: multi-URL warm worker pool preserving order
-- 100-page parallel JSONL crawl (-j 4, dedup + error isolation): 4,055–4,262 pages/sec (Linux), 1,024 pages/sec (Windows)
+- 100-page parallel JSONL crawl (-j 4, dedup + error isolation): 2,171 pages/sec (Linux CI), 661 pages/sec (Windows CI)
 - Disk cache: `--cache-dir` with automatic `ETag` / `If-Modified-Since` HTTP 304 revalidation
 - Platforms: Linux x86_64 (default + visual), Windows x86_64 (standalone static EXE), Android AArch64 (ELF64 PIE)

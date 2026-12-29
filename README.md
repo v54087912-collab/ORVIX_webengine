@@ -5,7 +5,7 @@
 <h1 align="center">ORVIX</h1>
 
 <p align="center">
-  <b>2.92 MiB AI-native web browser &amp; high-speed headless scraping engine in pure Rust.</b><br/>
+  <b>3.32 MiB AI-native web browser &amp; high-speed headless scraping engine in pure Rust.</b><br/>
   No Chromium. No Blink. No V8. No telemetry. <b>Zero crates.io dependencies.</b>
 </p>
 
@@ -14,34 +14,34 @@
   <img src="https://img.shields.io/badge/license-Proprietary-blue.svg" alt="License: Proprietary" />
   <img src="https://img.shields.io/badge/Rust-2021-orange.svg?logo=rust" alt="Rust edition 2021" />
   <img src="https://img.shields.io/badge/crates.io%20deps-0-22d3ee.svg" alt="crates.io dependencies: 0" />
-  <img src="https://img.shields.io/badge/binary-2.92%20MiB-22d3ee.svg" alt="Binary: 2.92 MiB" />
+  <img src="https://img.shields.io/badge/binary-3.32%20MiB-22d3ee.svg" alt="Binary: 3.32 MiB" />
 </p>
 
 <p align="center">
-  <a href="https://v54087912-collab.github.io/webengine/"><b>Website</b></a> &bull;
-  <a href="https://v54087912-collab.github.io/webengine/docs/"><b>Docs</b></a> &bull;
-  <a href="https://v54087912-collab.github.io/webengine/llms.txt"><b>llms.txt</b></a> &bull;
-  <a href="https://v54087912-collab.github.io/webengine/llms-full.txt"><b>llms-full.txt</b></a>
+  <a href="https://orvixweb.pages.dev/"><b>Website</b></a> &bull;
+  <a href="https://orvixweb.pages.dev/docs/"><b>Docs</b></a> &bull;
+  <a href="https://orvixweb.pages.dev/llms.txt"><b>llms.txt</b></a> &bull;
+  <a href="https://orvixweb.pages.dev/llms-full.txt"><b>llms-full.txt</b></a>
 </p>
 
 ---
 
 ## Why ORVIX?
 
-- **2.92 MiB binary (~1.4 MB zipped).** Links only system libraries (`OpenSSL`, `zlib`, `brotli`). Zero crates.io dependencies.
-- **5.6 MB RSS &amp; 2,897 pages/sec.** AI mode (`--profile ai`) skips external CSS and full CSS cascade while respecting inline `display: none` — cutting Wikipedia/GitHub RAM by **10–14&times;**.
-- **AI-ready out of the box.** One-line `get`, `data`, `crawl`, `sitemap`, `shot`, zero-JS JSON-LD/`__NEXT_DATA__` extraction, RAG `--chunk`ing, `--max-tokens` budgets, `--selector` DOM fast path, `--js-auto` adaptive SPA hydration, and streaming flat-RAM JSONL.
-- **Built-in 20-tool MCP server.** Smart `navigate` (`wait_for_selector`, `content_ready`, JS error diagnostics & `fallback_data`), `extract_data`, blank-page screenshot detection, and per-call JS limits — ready for Claude Code, Cursor, and Codex (`orvix mcp`).
-- **Prebuilt for 3 platforms.** Linux `x86_64` (default + visual), Windows `x86_64` (portable DLL bundle tested without MSYS2), and Android `AArch64` (`ELF64 PIE`, slim static OpenSSL 3.4).
+- **3.32 MiB binary (~1.5 MB zipped).** Links only system libraries (`OpenSSL`, `zlib`, `brotli`). Zero crates.io dependencies.
+- **5.6 MiB RSS &amp; 2,171 pages/sec (CI).** AI mode (`--profile ai`) skips external CSS and full CSS cascade while respecting inline `display: none` — cutting Wikipedia/GitHub RAM by **10–14&times;**.
+- **Modern SPA &amp; Tailwind v4 ready.** Sandboxed QuickJS-ng (`64 MB` soft cap with auto-escalation to `256 MB` / `128 MB` Android, `8 s` timeout), `import.meta.url`/`resolve`, `<script type="importmap">`, `TextEncoder`/`TextDecoder`, `AbortController`, in-memory `indexedDB`/`IDBKeyRange`, `BroadcastChannel`, `MessageChannel`, `createElementNS`, `isEqualNode`, `Audio`/`Image`/`document.fonts`, and CSS `@layer` + `calc()` + `vw`/`vh`/`dvh` + parent-relative `<img>` sizing.
+- **Built-in 20-tool MCP server.** Smart `navigate` (`wait_for_selector`, `content_ready`, JS error diagnostics & `fallback_data`), `extract_data`, blank-page screenshot detection, and per-call JS limits — ready for Claude Code, Cursor, OpenCode, and Antigravity (`orvix mcp`).
+- **Prebuilt for 3 platforms.** Linux `x86_64` (default + visual), Windows `x86_64` (standalone static EXE), and Android `AArch64` (`ELF64 PIE`, slim static OpenSSL 3.4).
 
 ## Verified CI Performance
 
 | Platform | Binary (ZIP) | Pre-Build Tests | Post-Build Deep Tests | 100-page Crawl (`-j 4`) | RSS (AI mode) |
 |---|---:|---:|---:|---:|---:|
-| **Linux x86_64 (default)** | ~2.9 MiB | **386 / 386 PASS** *(incl. visual)* | **15 / 15 PASS** | **41.2 ms (2,426 p/s)** | **5.6 MB** |
-| **Linux x86_64 (visual)** | 2.92 MiB (1.4 MB) | *(above)* | **15 / 15 PASS** | **34.5 ms (2,897 p/s)** | **6.5 MB** |
-| **Windows x86_64** | 2.92 MiB (1.4 MB) | **190 / 190 PASS** | **15 / 15 PASS** | **137.5 ms (728 p/s)** | portable bundle |
-| **Android AArch64** | `ELF64 PIE` stripped | test-compile PASS | ELF verified | Termux / ADB ready | static OpenSSL 3.4 |
+| **Linux x86_64 (default)** | `3.32 MiB` (`3,477,512 B`) | **440 / 440 PASS** *(incl. visual)* | **18 / 18 PASS** | **46.1 ms (2,171 p/s)** | **5.6 MiB** |
+| **Linux x86_64 (visual)** | `3.34 MiB` (`3,507,304 B`) | *(above)* | **18 / 18 PASS** | **49.1 ms (2,036 p/s)** | **6.3 MiB** |
+| **Windows x86_64** | `9.25 MiB` (`9,703,936 B`) | *(fast push)* | **18 / 18 PASS** | **151.3 ms (661 p/s)** | **7.0 MiB** |
+| **Android AArch64** | `7.19 MiB` (`7,535,368 B`) | *(fast push)* | ELF verified | Termux / ADB ready | static OpenSSL 3.4 |
 
 Full historical benchmark methodology: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 

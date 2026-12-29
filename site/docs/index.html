@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ORVIX Documentation — CLI, AI Scraping, Web Search &amp; MCP</title>
-  <meta name="description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, zero-key web search, parallel crawl, sitemap, JSONL schema, 20-tool MCP server, and FAQs.">
+  <title>ORVIX Documentation — CLI, AI Scraping, Web Search &amp; 20-Tool MCP</title>
+  <meta name="description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, zero-key web search, parallel crawl, sitemap, JSONL schema, 20-tool MCP server configs, changelog, and troubleshooting.">
+  <meta name="author" content="ORVIX">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
   <link rel="canonical" href="https://orvixweb.pages.dev/docs/">
   <meta name="theme-color" content="#050507">
@@ -41,6 +42,8 @@
         "headline": "ORVIX Documentation — CLI, AI Scraping, Web Search & MCP",
         "description": "Complete ORVIX documentation covering install, CLI flags, zero-key web search, parallel crawling, JSONL schema, and the 20-tool MCP server.",
         "url": "https://orvixweb.pages.dev/docs/",
+        "isPartOf": "https://orvixweb.pages.dev/",
+        "sameAs": ["https://github.com/v54087912-collab/ORVIX_webengine"],
         "image": "https://orvixweb.pages.dev/assets/og-preview.png",
         "publisher": {
           "@type": "Organization",
@@ -106,16 +109,17 @@
 
       <h4>Reference</h4>
       <a href="#cli-flags">CLI Flags</a>
-      <a href="#mcp">MCP Server (19 Tools)</a>
+      <a href="#mcp">MCP Server (20 Tools)</a>
       <a href="#privacy">Privacy &amp; Security</a>
-      <a href="#faqs">FAQs &amp; Troubleshooting</a>
+      <a href="#verify">Verify &amp; Changelog</a>
+      <a href="#faqs">Errors &amp; Troubleshooting</a>
     </aside>
 
     <article class="docs-content">
       <h1 id="overview">ORVIX Documentation</h1>
       <p>
         <strong>ORVIX</strong> is a minimal, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with
-        <strong>zero crates.io dependencies</strong>. It combines a 2.97 MiB footprint (5.5 MiB RSS, 4,262 p/s crawl, 19 ms warm REST scrape) with parallel crawling, zero-JS structured extraction,
+        <strong>zero crates.io dependencies</strong>. It combines a 3.32 MiB footprint (5.6 MiB RSS, 2,171 p/s CI crawl, 19 ms warm REST scrape) with parallel crawling, zero-JS structured extraction,
         adaptive QuickJS-ng hydration, zero-key web search, and a built-in 20-tool MCP server.
       </p>
       <div class="callout">
@@ -283,41 +287,102 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
       </div>
 
       <h2 id="mcp">MCP Server (20 Tools)</h2>
-      <p>ORVIX speaks newline-delimited JSON-RPC 2.0 (protocol <code>2025-11-25</code>) over stdio:</p>
+      <p>ORVIX speaks newline-delimited JSON-RPC 2.0 (protocol <code>2025-11-25</code>) over stdio. Add it to <strong>Claude Code</strong>, <strong>Cursor</strong>, <strong>OpenCode</strong>, or <strong>Antigravity</strong>:</p>
       <div class="code-wrap">
         <button class="copy-btn">Copy</button>
-        <pre>claude mcp add orvix -- /absolute/path/to/orvix mcp</pre>
+        <pre># Claude Code
+claude mcp add orvix -- /absolute/path/to/orvix mcp</pre>
       </div>
       <div class="code-wrap">
         <button class="copy-btn">Copy</button>
-        <pre>{
+        <pre># Cursor (.cursor/mcp.json) / Antigravity (~/.gemini/config/mcp_config.json)
+{
   "mcpServers": {
     "orvix": {
       "command": "/absolute/path/to/orvix",
-      "args": ["mcp"]
+      "args": ["mcp", "--js-mem", "64", "--js-mem-max", "256", "--js-timeout", "8000"]
     }
   }
 }</pre>
       </div>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre># OpenCode (opencode.json)
+{
+  "mcp": {
+    "orvix": {
+      "type": "local",
+      "command": ["/absolute/path/to/orvix", "mcp"],
+      "enabled": true
+    }
+  }
+}</pre>
+      </div>
+      <h3>Smart <code>navigate</code> Response Example</h3>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>{
+  "status": 200,
+  "rendered": true,
+  "wait_satisfied": true,
+  "waited_ms": 138,
+  "js_error": null,
+  "warnings": [],
+  "js_memory_limit_mb": 64,
+  "js_memory_escalated": false,
+  "title": "Onboarding - Welcome to TG Drive"
+}</pre>
+      </div>
+      <p>When a JS app fails to render, <code>navigate</code> sets <code>"rendered": false</code>, populates <code>js_error</code> + <code>warnings</code>, and attaches zero-JS <code>fallback_data</code> (meta, OG, JSON-LD, links).</p>
       <ul>
         <li><strong>Navigation:</strong> <code>navigate</code> (supports <code>wait_for_selector</code>, <code>wait_for_text</code>, <code>wait_until</code>, per-call <code>js_mem_mb</code>/<code>js_mem_max_mb</code>/<code>js_timeout_ms</code>, <code>rendered</code>/<code>js_error</code>/<code>warnings</code>, and zero-JS <code>fallback_data</code>), <code>back</code>, <code>forward</code>, <code>reload</code></li>
         <li><strong>Content:</strong> <code>snapshot</code>, <code>extract_links</code>, <code>extract_text</code>, <code>extract_data</code> (meta, OG, JSON-LD, embedded JSON, markdown &amp; RAG chunks)</li>
         <li><strong>Search:</strong> <code>search</code> (DuckDuckGo HTML default, optional <code>search_url</code> SearXNG JSON, default 15 results, max 50)</li>
         <li><strong>Interaction:</strong> <code>click</code>, <code>fill</code>, <code>submit</code></li>
         <li><strong>Rendering:</strong> <code>set_viewport</code>, <code>screenshot</code> (with blank-page <code>is_blank</code> detection)</li>
-        <li><strong>JavaScript:</strong> <code>eval</code>, <code>console</code>, <code>wait_timers</code></li>
+        <li><strong>JavaScript:</strong> <code>eval</code> (accepts <code>code</code> or <code>expression</code>), <code>console</code>, <code>wait_timers</code></li>
         <li><strong>Privacy:</strong> <code>stats</code>, <code>cookies_clear</code>, <code>block_domain</code></li>
       </ul>
 
       <h2 id="privacy">Privacy &amp; Security</h2>
       <ul>
-        <li>Sandboxed QuickJS-ng: vendored core only, no filesystem/process access, fresh realm per navigation, 64 MiB soft heap cap with auto-escalation on OOM (default ceiling 256 MiB, 128 MiB on Android; configurable via <code>--js-mem-max</code>), 8 s default timeout.</li>
-        <li>Strict TLS certificate, hostname, and SNI verification via OpenSSL.</li>
+        <li>Sandboxed QuickJS-ng: vendored core only, no filesystem/process access, fresh realm per navigation, 64 MiB soft heap cap with auto-escalation on OOM/init failure (default ceiling 256 MiB, 128 MiB on Android; configurable via <code>--js-mem-max</code>), 8 s default timeout, and skips upfront DOM cloning on huge pages (&gt;2,000 nodes at &ge;64 MiB).</li>
+        <li>Modern SPA &amp; Web API coverage: <code>import.meta.url</code>/<code>resolve</code>, same-origin <code>&lt;script type="importmap"&gt;</code>, <code>TextEncoder</code>/<code>TextDecoder</code>, <code>AbortController</code>/<code>AbortSignal</code>, <code>DOMException</code>, <code>structuredClone</code>, strictly in-memory <code>indexedDB</code>/<code>IDBKeyRange</code>/<code>IDB*</code>, <code>BroadcastChannel</code>, <code>MessageChannel</code>, <code>reportError</code>/<code>ErrorEvent</code>, <code>EventTarget</code> + UI events, <code>createElementNS</code>/<code>*AttributeNS</code>, <code>isEqualNode</code>/<code>isSameNode</code>, <code>Audio</code>/<code>Image</code>/<code>document.fonts</code>, <code>canvas</code> 2D + <code>toDataURL</code>, and safe <code>iframe</code> getters.</li>
+        <li>Tailwind v4 &amp; CSS layout: unwraps <code>@layer</code> blocks (preserving cascade order), supports bounded <code>calc()</code>, <code>vw</code>/<code>vh</code>/<code>dvh</code>/<code>svh</code>/<code>lvh</code> units, and parent-relative <code>%</code> <code>&lt;img&gt;</code> sizing.</li>
+        <li>Strict TLS certificate, hostname, and SNI verification via OpenSSL (with clear timeout diagnostics for <code>SSL_ERROR_WANT_READ</code>/<code>WANT_WRITE</code>).</li>
         <li>In-memory only: cookies, storage, and history are never written to disk.</li>
         <li>Response cap (8 MiB after decompression), 10-hop redirect cap, loopback-only HTTP control API (<code>--serve</code>) with Bearer token support.</li>
       </ul>
 
-      <h2 id="faqs">FAQs &amp; Troubleshooting</h2>
+      <h2 id="verify">Verify Releases &amp; Changelog</h2>
+      <p>Verify downloaded binaries against the published checksum file before running:</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>curl -fsSLO https://orvixweb.pages.dev/releases/SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt --ignore-missing</pre>
+      </div>
+      <ul>
+        <li><strong>v1.3.0 (<code>cb9ad9a</code>):</strong> Same-origin <code>&lt;script type="importmap"&gt;</code>, parent-relative <code>&lt;img&gt;</code> % sizing, skip upfront DOM clone on &gt;2,000-node pages at &ge;64 MiB, friendlier TLS handshake timeout errors. (440/440 tests PASS.)</li>
+        <li><strong>v1.3.0 (<code>12cb6d7</code>–<code>9d3c7c4</code>):</strong> Tailwind v4 <code>@layer</code> unwrapping, bounded <code>calc()</code>, <code>vw</code>/<code>vh</code>/<code>dvh</code>/<code>svh</code>/<code>lvh</code>, <code>Node.isEqualNode</code>/<code>isSameNode</code>, <code>Error</code> formatting in <code>console.*</code> — full Next.js hydration on <code>react.dev</code>.</li>
+        <li><strong>v1.3.0 (<code>40a2432</code>–<code>cc5195c</code>):</strong> Native <code>import.meta.url</code>/<code>resolve</code>, <code>BroadcastChannel</code>, <code>MessageChannel</code>, <code>EventTarget</code>, in-memory <code>indexedDB</code>/<code>IDB*</code>, <code>createElementNS</code>, <code>TextEncoder</code>/<code>TextDecoder</code>, <code>AbortController</code>, <code>Audio</code>/<code>Image</code>/<code>document.fonts</code>.</li>
+        <li><strong>v1.3.0 (<code>bcfa81d</code>–<code>84647ac</code>):</strong> 64 MiB / 256 MiB auto-escalating JS heap (8 s timeout), smart <code>navigate</code>, 20th MCP tool <code>extract_data</code>, blank-page <code>is_blank</code> detection, upgraded <code>orvix doctor</code>.</li>
+      </ul>
+
+      <h2 id="faqs">Errors &amp; Troubleshooting</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Message / Symptom</th><th>Cause &amp; Fix</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>blocked cross-origin module import</code></td><td>Intentional same-origin ES module guard (e.g. GitHub CDN modules). Page HTML/text still renders cleanly.</td></tr>
+            <tr><td><code>SSL_ERROR_WANT_READ</code> timeout</td><td>Network/ISP TLS handshake stall (not an ORVIX parser bug). Test connectivity with <code>curl -svI</code>.</td></tr>
+            <tr><td><code>HTTP 429</code></td><td>Target site anti-bot rate limit. Slow down requests or use <code>--cache-dir</code>.</td></tr>
+            <tr><td><code>eval requires 'code' or 'expression'</code></td><td>Pass <code>{"code": "..."}</code> or <code>{"expression": "..."}</code> to the MCP <code>eval</code> tool.</td></tr>
+            <tr><td>Old behavior after <code>orvix update</code></td><td>Restart your MCP client (Claude Code / OpenCode / Cursor) so stale <code>orvix mcp</code> processes load the new binary.</td></tr>
+          </tbody>
+        </table>
+      </div>
       <h3>How do I run a quick health check?</h3>
       <p>Run <code>orvix doctor</code> to verify OS/arch, real RSS telemetry (Linux + Windows), DOM/AI single-pass mode, QuickJS-ng memory/timeout budget, mini-SPA APIs (<code>Promise</code>, <code>MutationObserver</code>, <code>requestAnimationFrame</code>, <code>localStorage</code>, Shadow DOM), and JS error diagnostics.</p>
       <h3>How do I use the warm HTTP server?</h3>
@@ -329,7 +394,7 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
       <h3>How much RAM does <code>--css</code> use on heavy sites like Wikipedia or GitHub?</h3>
       <p>With copy-on-write <code>Arc</code> CSS custom properties and <code>display:none</code> subtree skipping, even full external CSS stays around <strong>29 MiB</strong> on Wikipedia (down from 285 MiB — <strong>9.7&times; lower</strong>) and <strong>36 MiB</strong> on GitHub (down from 463 MiB — <strong>12.8&times; lower</strong>). Default AI mode skips CSS entirely for <strong>14–25 MiB</strong>.</p>
       <h3>Does Windows need extra DLLs or MSYS2?</h3>
-      <p>No. The release <code>orvix-windows-x86_64.exe</code> (9.02 MiB) is fully standalone with static OpenSSL, zlib, and brotli.</p>
+      <p>No. The release <code>orvix-windows-x86_64.exe</code> (9.25 MiB) is fully standalone with static OpenSSL, zlib, and brotli.</p>
       <h3>Is ORVIX open source?</h3>
       <p>No. ORVIX is proprietary, closed-source software (All Rights Reserved) distributed exclusively as verified prebuilt binaries.</p>
     </article>
@@ -343,6 +408,7 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
       </div>
       <div class="footer-links">
         <a href="../">Home</a>
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine" rel="noopener">GitHub</a>
         <a href="../llms.txt">llms.txt</a>
         <a href="../llms-full.txt">llms-full.txt</a>
         <a href="../sitemap.xml">sitemap.xml</a>
