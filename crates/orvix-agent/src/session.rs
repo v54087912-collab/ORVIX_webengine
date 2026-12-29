@@ -1751,61 +1751,61 @@ impl BrowserSession {
                         }
                     }
                 }
-                // Auto-escalate QuickJS-ng memory limit on OOM (e.g., 64 -> 128 -> 256 MB).
-                if ran_js {
-                    let mut attempt_mb = self.js_memory_limit_mb;
-                    let mut steps = 0usize;
-                    while steps < MAX_JS_OOM_ESCALATIONS && attempt_mb < self.js_memory_max_mb {
-                        let hit_oom = self
+                // Auto-escalate QuickJS-ng memory limit on init/reset failure or runtime OOM
+                // (e.g., 64 -> 128 -> 256 MB, or 2 -> 4 -> 8 MB).
+                let mut attempt_mb = self.js_memory_limit_mb;
+                let mut steps = 0usize;
+                while steps < MAX_JS_OOM_ESCALATIONS && attempt_mb < self.js_memory_max_mb {
+                    let hit_oom = !ran_js
+                        || self
                             .js
                             .as_ref()
                             .map(|j| is_js_oom_error(j.stats().last_error.as_deref()))
                             .unwrap_or(false);
-                        if !hit_oom {
-                            break;
-                        }
-                        let Some(ref clean_doc) = orig_doc else {
-                            break;
-                        };
-                        let next_mb = attempt_mb.saturating_mul(2).min(self.js_memory_max_mb);
-                        if next_mb <= attempt_mb {
-                            break;
-                        }
-                        let retry_cfg = JsConfig {
-                            memory_limit_bytes: next_mb.saturating_mul(1024 * 1024),
-                            timeout_ms: self.js_timeout_ms,
-                            ..JsConfig::default()
-                        };
-                        if let Ok(mut retry_js) = JsRuntime::new(retry_cfg) {
-                            let mut retry_doc = clean_doc.clone();
-                            retry_js.set_compiled_stylesheets(
-                                compiled_sheets.clone(),
-                                viewport_w,
-                                true,
-                            );
-                            retry_js.execute_page_scripts(
-                                &mut retry_doc,
-                                &mut self.client,
-                                &base_url,
-                            );
-                            retry_js.flush_timers(
-                                &mut retry_doc,
-                                &mut self.client,
-                                &base_url,
-                                100,
-                            );
-                            doc = retry_doc;
-                            needs_style = retry_js.styles_dirty();
-                            dirty_subtree = retry_js.dirty_root();
-                            self.js = Some(retry_js);
-                            self.last_js_memory_limit_mb = next_mb;
-                            self.js_memory_escalated = true;
-                            attempt_mb = next_mb;
-                            steps += 1;
-                        } else {
-                            break;
-                        }
+                    if !hit_oom {
+                        break;
                     }
+                    let Some(ref clean_doc) = orig_doc else {
+                        break;
+                    };
+                    let next_mb = attempt_mb.saturating_mul(2).min(self.js_memory_max_mb);
+                    if next_mb <= attempt_mb {
+                        break;
+                    }
+                    let retry_cfg = JsConfig {
+                        memory_limit_bytes: next_mb.saturating_mul(1024 * 1024),
+                        timeout_ms: self.js_timeout_ms,
+                        ..JsConfig::default()
+                    };
+                    if let Ok(mut retry_js) = JsRuntime::new(retry_cfg) {
+                        let mut retry_doc = clean_doc.clone();
+                        retry_js.set_compiled_stylesheets(
+                            compiled_sheets.clone(),
+                            viewport_w,
+                            true,
+                        );
+                        retry_js.execute_page_scripts(
+                            &mut retry_doc,
+                            &mut self.client,
+                            &base_url,
+                        );
+                        retry_js.flush_timers(
+                            &mut retry_doc,
+                            &mut self.client,
+                            &base_url,
+                            100,
+                        );
+                        doc = retry_doc;
+                        ran_js = true;
+                        self.js_reset_pending = false;
+                        needs_style = retry_js.styles_dirty();
+                        dirty_subtree = retry_js.dirty_root();
+                        self.js = Some(retry_js);
+                        self.last_js_memory_limit_mb = next_mb;
+                        self.js_memory_escalated = true;
+                    }
+                    attempt_mb = next_mb;
+                    steps += 1;
                 }
             } else {
                 self.js_reset_pending = true;

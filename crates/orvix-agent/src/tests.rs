@@ -569,9 +569,14 @@ fn privacy_and_compat_session_profiles() {
     oom_sess
         .navigate("data:text/html,<p id='r'></p><script>const arr=[];for(let i=0;i<3000;i++){arr.push('x'.repeat(1024));}document.getElementById('r').textContent='ESC_'+arr.length;</script>")
         .unwrap();
-    assert!(oom_sess.stats().js_memory_escalated);
-    assert!(oom_sess.stats().js_memory_limit_mb >= 4);
-    assert!(oom_sess.text().contains("ESC_3000"));
+    let oom_stats = oom_sess.stats();
+    assert!(
+        oom_stats.js_memory_escalated,
+        "expected OOM auto-escalation, stats={oom_stats:?}, text={:?}",
+        oom_sess.text()
+    );
+    assert!(oom_stats.js_memory_limit_mb >= 4, "stats={oom_stats:?}");
+    assert!(oom_sess.text().contains("ESC_3000"), "text={:?}", oom_sess.text());
 
     let mut privacy = BrowserSession::new(SessionConfig::for_profile(RuntimeProfile::Privacy));
     privacy
