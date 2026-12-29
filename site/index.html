@@ -219,21 +219,21 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
       <div class="container">
         <div class="section-head reveal">
           <span class="section-eyebrow">Architecture</span>
-          <h2>Six crates. Zero crates.io dependencies.</h2>
-          <p>Auditable pure-Rust workspace linking only standard system TLS and compression libraries.</p>
+          <h2>Six core modules. Zero crates.io dependencies.</h2>
+          <p>Self-contained pure-Rust engine linking only standard system TLS and compression libraries.</p>
         </div>
         <div class="table-wrap reveal">
           <table>
             <thead>
-              <tr><th>Crate</th><th>Responsibility</th><th>Dependencies</th></tr>
+              <tr><th>Module</th><th>Responsibility</th><th>Dependencies</th></tr>
             </thead>
             <tbody>
-              <tr><td><code>orvix-cli</code></td><td>CLI parser, short commands, parallel crawler, TUI, X11 <code>--gui</code>, <code>orvix mcp</code></td><td><code>std</code> only</td></tr>
-              <tr><td><code>orvix-agent</code></td><td>JSON parser/serializer, <code>BrowserSession</code>, JSON-RPC loop, HTTP control API, 18-tool MCP</td><td><code>std</code> only</td></tr>
-              <tr><td><code>orvix-net</code></td><td>HTTP/1.1 keep-alive, strict OpenSSL TLS, gzip/deflate/brotli, cookies, tracker blocking</td><td><code>std</code> + OpenSSL/zlib/brotli</td></tr>
-              <tr><td><code>orvix-dom</code></td><td>Arena DOM, HTML parser, CSS cascade, selectors, XML sitemap, structured &amp; RAG extraction</td><td><code>std</code> only</td></tr>
-              <tr><td><code>orvix-layout</code></td><td>Block/inline/flex/grid/table layout, inline SVG, PNG encoder, optional FreeType visual mode</td><td><code>std</code> (+ FreeType in visual)</td></tr>
-              <tr><td><code>orvix-js</code></td><td>Sandboxed QuickJS-ng v0.18.0 with DOM/Web API bridge, timers, and routed <code>fetch()</code></td><td><code>std</code> + vendored MIT C core</td></tr>
+              <tr><td><code>CLI</code></td><td>CLI parser, short commands, parallel crawler, TUI, X11 <code>--gui</code>, <code>orvix mcp</code></td><td><code>std</code> only</td></tr>
+              <tr><td><code>Agent</code></td><td>JSON parser/serializer, session engine, JSON-RPC loop, HTTP control API, 18-tool MCP</td><td><code>std</code> only</td></tr>
+              <tr><td><code>Net</code></td><td>HTTP/1.1 keep-alive, strict OpenSSL TLS, gzip/deflate/brotli, cookies, tracker blocking</td><td><code>std</code> + OpenSSL/zlib/brotli</td></tr>
+              <tr><td><code>DOM</code></td><td>Arena DOM, HTML parser, CSS cascade, selectors, XML sitemap, structured &amp; RAG extraction</td><td><code>std</code> only</td></tr>
+              <tr><td><code>Layout</code></td><td>Block/inline/flex/grid/table layout, inline SVG, PNG encoder, optional FreeType visual mode</td><td><code>std</code> (+ FreeType in visual)</td></tr>
+              <tr><td><code>JS</code></td><td>Sandboxed QuickJS-ng v0.18.0 with DOM/Web API bridge, timers, and routed <code>fetch()</code></td><td><code>std</code> + embedded QuickJS-ng (MIT)</td></tr>
             </tbody>
           </table>
         </div>
@@ -245,7 +245,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
         <div class="section-head reveal">
           <span class="section-eyebrow">Prebuilt Releases</span>
           <h2>Ready for Linux, Windows &amp; Android.</h2>
-          <p>Every push runs pre-build deep tests, builds all three platforms in parallel, and verifies the final binaries.</p>
+          <p>Every release is built and verified across Linux, Windows, and Android before publishing.</p>
         </div>
         <div class="grid-3 reveal">
           <div class="card">
@@ -300,7 +300,7 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
           </details>
           <details class="faq">
             <summary>Is there an Android APK?</summary>
-            <p>Currently ORVIX ships as a native <code>aarch64-linux-android</code> CLI binary for Termux/ADB. Our CI workflow also auto-detects and packages any <code>*.apk</code> files individually if a mobile wrapper is added later.</p>
+            <p>Currently ORVIX ships as a native <code>aarch64-linux-android</code> CLI binary for Termux/ADB.</p>
           </details>
         </div>
       </div>

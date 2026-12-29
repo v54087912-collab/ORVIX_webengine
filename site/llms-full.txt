@@ -1,6 +1,6 @@
 # ORVIX — Full Documentation for LLMs & AI Agents
 
-ORVIX is a minimal, privacy-first, AI-native web browser and headless web-scraping engine written in Rust (edition 2021) with **zero crates.io dependencies**. All six workspace crates (`orvix-net`, `orvix-dom`, `orvix-layout`, `orvix-js`, `orvix-agent`, `orvix-cli`) use pure Rust `std`, system TLS/compression libraries (`OpenSSL`, `zlib`, `brotli`), and a vendored MIT-licensed QuickJS-ng `v0.18.0` C core.
+ORVIX is a minimal, privacy-first, AI-native web browser and headless web-scraping engine written in pure Rust with **zero crates.io dependencies**. It links only standard system TLS/compression libraries (`OpenSSL`, `zlib`, `brotli`) and an embedded MIT-licensed QuickJS-ng `v0.18.0` runtime.
 
 Docs: `/docs/`
 Concise index: `/llms.txt`

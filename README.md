@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/v54087912-collab/webengine/actions/workflows/ci.yml"><img src="https://github.com/v54087912-collab/webengine/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/v54087912-collab/ORVIX_webengine/actions/workflows/ci.yml"><img src="https://github.com/v54087912-collab/ORVIX_webengine/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/license-Proprietary-blue.svg" alt="License: Proprietary" />
   <img src="https://img.shields.io/badge/Rust-2021-orange.svg?logo=rust" alt="Rust edition 2021" />
   <img src="https://img.shields.io/badge/crates.io%20deps-0-22d3ee.svg" alt="crates.io dependencies: 0" />
@@ -99,7 +99,7 @@ Tools: `navigate`, `back`, `forward`, `reload`, `snapshot`, `extract_links`, `ex
 Requires Rust stable (edition 2021) plus OpenSSL, zlib, and brotli dev headers (`libssl-dev`, `zlib1g-dev`, `libbrotli-dev` on Debian/Ubuntu):
 
 ```bash
-git clone https://github.com/v54087912-collab/webengine.git
+git clone https://github.com/v54087912-collab/ORVIX_webengine.git
 cd webengine
 
 cargo build --release                    # default build
