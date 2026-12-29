@@ -211,7 +211,12 @@ impl JsRuntime {
         }
         let msg = take_exception_string(ctx);
         let lower = msg.to_ascii_lowercase();
-        if lower.contains("out of memory") {
+        let used = self.memory_used_bytes();
+        let limit = self.config.memory_limit_bytes;
+        let near_limit = limit > 0 && used.saturating_mul(100) >= limit.saturating_mul(85);
+        if lower.contains("out of memory")
+            || (near_limit && (lower.trim() == "null" || lower.trim().is_empty()))
+        {
             JsError::MemoryLimit
         } else {
             JsError::SyntaxOrRuntime(msg)

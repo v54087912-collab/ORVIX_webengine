@@ -61,6 +61,28 @@ fn is_js_oom_error(err: Option<&str>) -> bool {
     lower.contains("memory limit exceeded") || lower.contains("out of memory")
 }
 
+fn did_js_hit_oom(stats: &JsStats, limit_mb: usize) -> bool {
+    if is_js_oom_error(stats.last_error.as_deref()) {
+        return true;
+    }
+    if stats.scripts_failed == 0 || limit_mb == 0 {
+        return false;
+    }
+    let limit_bytes = limit_mb.saturating_mul(1024 * 1024);
+    if stats.memory_used_bytes.saturating_mul(100) < limit_bytes.saturating_mul(85) {
+        return false;
+    }
+    match stats.last_error.as_deref().map(|s| s.trim().to_ascii_lowercase()) {
+        None => true,
+        Some(ref s) => {
+            s.contains("null")
+                || s.is_empty()
+                || s.contains("out of memory")
+                || s.contains("memory limit")
+        }
+    }
+}
+
 /// Sample a framebuffer to detect blank/nearly-uniform renders (e.g. unhydrated white SPAs).
 pub fn is_blank_framebuffer(pixels: &[u8], width: u32, height: u32) -> bool {
     let total_pixels = (width as usize).saturating_mul(height as usize);
@@ -1432,7 +1454,15 @@ impl BrowserSession {
             if is_js_oom_error(Some(err)) {
                 warnings.push("js_memory_limit_exceeded".to_string());
             } else if stats.js_scripts_failed > 0 {
-                warnings.push("js_execution_failed".to_string());
+                let limit_bytes = stats.js_memory_limit_mb.saturating_mul(1024 * 1024);
+                let near_limit = limit_bytes > 0
+                    && stats.js_memory_used_bytes.saturating_mul(100)
+                        >= limit_bytes.saturating_mul(85);
+                if near_limit && err.to_ascii_lowercase().contains("null") {
+                    warnings.push("js_memory_limit_exceeded".to_string());
+                } else {
+                    warnings.push("js_execution_failed".to_string());
+                }
             }
         } else if stats.js_scripts_failed > 0 {
             warnings.push("js_execution_failed".to_string());
@@ -1760,7 +1790,7 @@ impl BrowserSession {
                         || self
                             .js
                             .as_ref()
-                            .map(|j| is_js_oom_error(j.stats().last_error.as_deref()))
+                            .map(|j| did_js_hit_oom(&j.stats(), attempt_mb))
                             .unwrap_or(false);
                     if !hit_oom {
                         break;
