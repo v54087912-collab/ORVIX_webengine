@@ -875,6 +875,7 @@
             notifyChildListMutation(nid, added, removed, -1, -1);
         }
         getAttribute(name) { return host.getAttr(getNodeId(this), String(name)); }
+        getAttributeNS(_ns, name) { return this.getAttribute(name); }
         setAttribute(name, val) {
             const nid = getNodeId(this);
             const attr = String(name);
@@ -882,6 +883,7 @@
             host.setAttr(nid, attr, String(val));
             notifyAttributeMutation(nid, attr, oldValue);
         }
+        setAttributeNS(_ns, name, val) { this.setAttribute(name, val); }
         removeAttribute(name) {
             const nid = getNodeId(this);
             const attr = String(name);
@@ -889,7 +891,10 @@
             host.removeAttr(nid, attr);
             notifyAttributeMutation(nid, attr, oldValue);
         }
+        removeAttributeNS(_ns, name) { this.removeAttribute(name); }
         hasAttribute(name) { return host.hasAttr(getNodeId(this), String(name)); }
+        hasAttributeNS(_ns, name) { return this.hasAttribute(name); }
+        get namespaceURI() { return this._namespaceURI || "http://www.w3.org/1999/xhtml"; }
         toggleAttribute(name, force) {
             const n = String(name);
             const has = host.hasAttr(getNodeId(this), n);
@@ -1232,6 +1237,7 @@
             defaultView: globalThis,
             implementation: documentObj.implementation,
             createElement(tag) { return documentObj.createElement(tag); },
+            createElementNS(ns, tag) { return documentObj.createElementNS(ns, tag); },
             createTextNode(text) { return documentObj.createTextNode(text); },
             createComment(text) { return documentObj.createComment(text); },
             createDocumentFragment() { return documentObj.createDocumentFragment(); },
@@ -1284,6 +1290,11 @@
         },
         createElement(tag) {
             return wrapNode(host.createElement(String(tag)));
+        },
+        createElementNS(ns, tag) {
+            const el = wrapNode(host.createElement(String(tag)));
+            if (el) el._namespaceURI = ns === null || ns === undefined ? null : String(ns);
+            return el;
         },
         createTextNode(text) {
             return wrapNode(host.createText(String(text)));
