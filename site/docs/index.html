@@ -3,41 +3,83 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ORVIX Documentation — CLI, AI Scraping, MCP &amp; Architecture</title>
+  <title>ORVIX Documentation — CLI, AI Scraping, Web Search &amp; MCP</title>
   <meta name="description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, zero-key web search, parallel crawl, sitemap, JSONL schema, 19-tool MCP server, and FAQs.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <link rel="canonical" href="https://orvixweb.pages.dev/docs/">
   <meta name="theme-color" content="#050507">
   <meta property="og:site_name" content="ORVIX">
-  <meta property="og:title" content="ORVIX Documentation — CLI, AI Scraping, MCP &amp; Architecture">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://orvixweb.pages.dev/docs/">
+  <meta property="og:title" content="ORVIX Documentation — CLI, AI Scraping, Web Search &amp; MCP">
   <meta property="og:description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, zero-key web search, parallel crawl, sitemap, JSONL schema, 19-tool MCP server, and FAQs.">
   <meta property="og:type" content="article">
-  <meta property="og:image" content="../assets/og-preview.png">
+  <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ORVIX Documentation">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ORVIX Documentation">
-  <meta name="twitter:description" content="CLI reference, AI scraping, parallel crawl, sitemap, MCP server, and FAQs.">
-  <meta name="twitter:image" content="../assets/og-preview.png">
-  <link rel="icon" href="../favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" sizes="16x16" href="../assets/favicon-16.png">
-  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
-  <link rel="icon" type="image/png" sizes="64x64" href="../assets/favicon-64.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
-  <link rel="manifest" href="../site.webmanifest">
+  <meta name="twitter:description" content="CLI reference, AI scraping, zero-key web search, parallel crawl, sitemap, 19-tool MCP server, and FAQs.">
+  <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta name="twitter:image:alt" content="ORVIX Documentation">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
   <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
   <link rel="stylesheet" href="../assets/style.css?v=4">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "ORVIX Documentation — CLI, AI Scraping, Web Search & MCP",
+        "description": "Complete ORVIX documentation covering install, CLI flags, zero-key web search, parallel crawling, JSONL schema, and the 19-tool MCP server.",
+        "url": "https://orvixweb.pages.dev/docs/",
+        "image": "https://orvixweb.pages.dev/assets/og-preview.png",
+        "publisher": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://orvixweb.pages.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Docs",
+            "item": "https://orvixweb.pages.dev/docs/"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <header class="site-nav">
     <div class="container nav-inner">
       <a class="brand" href="../">
-        <img src="../assets/icon-192.png" alt="ORVIX">
+        <img src="../assets/icon-192.png" alt="ORVIX" width="28" height="28">
         <span>ORVIX</span>
       </a>
       <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
-      <nav class="nav-links">
+      <nav class="nav-links" aria-label="Primary navigation">
         <a href="../">Home</a>
         <a class="active" href="./">Docs</a>
         <a href="../llms.txt">llms.txt</a>
@@ -296,7 +338,7 @@ orvix shot https://example.org out.png --viewport 1280x720</pre>
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <img src="../assets/icon-192.png" alt="ORVIX">
+        <img src="../assets/icon-192.png" alt="ORVIX" width="22" height="22">
         <span>ORVIX &middot; All Rights Reserved</span>
       </div>
       <div class="footer-links">

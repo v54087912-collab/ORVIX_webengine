@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /releases/
 
-Sitemap: /sitemap.xml
+Sitemap: https://orvixweb.pages.dev/sitemap.xml
