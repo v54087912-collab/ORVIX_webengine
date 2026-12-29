@@ -773,9 +773,7 @@ where
     let has_explicit_mode = dump_format.is_some()
         || screenshot_path.is_some()
         || agent_mode
-        || serve_addr.is_some()
-        || update_flag
-        || update_rollback_flag;
+        || serve_addr.is_some();
 
     let (mcp_mode, short_subcmd) = if !has_explicit_mode {
         match subcmd {
