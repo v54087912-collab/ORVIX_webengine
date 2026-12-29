@@ -1188,3 +1188,67 @@ fn lazy_computed_style_cascades_on_demand_and_tracks_dirty() {
     // Final mutation was writing #after textContent, so styles_dirty should be true again.
     assert!(rt.styles_dirty());
 }
+
+#[test]
+fn text_encoder_decoder_abort_controller_clone_and_canvas() {
+    let mut rt = JsRuntime::new(JsConfig::default()).expect("init js runtime");
+    let mut client = make_client(true);
+    let mut doc = parse_html(
+        r#"<html><body>
+          <canvas id="c"></canvas>
+          <iframe id="f"></iframe>
+          <pre id="out"></pre>
+          <script>
+            const enc = new TextEncoder();
+            const dec = new TextDecoder("utf-8", { fatal: true });
+            const sample = "ORVIX \u0928\u092e\u0938\u094d\u0924\u0947 \u{1F680}";
+            const bytes = enc.encode(sample);
+            const roundTrip = dec.decode(bytes);
+            const buf = new Uint8Array(6);
+            const into = enc.encodeInto("abcdefg", buf);
+
+            const ac = new AbortController();
+            let aborted = false;
+            ac.signal.addEventListener("abort", () => { aborted = true; });
+            ac.abort();
+
+            const cloned = structuredClone({ a: [1, 2], m: new Map([["k", "v"]]) });
+            const ctx = document.getElementById("c").getContext("2d");
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(10, 10, 5, 0, Math.PI * 2);
+            ctx.stroke();
+            const w = ctx.measureText("hello").width;
+            ctx.restore();
+            const dataUrl = document.getElementById("c").toDataURL();
+            const iframeWin = document.getElementById("f").contentWindow;
+
+            document.getElementById("out").textContent = JSON.stringify({
+              roundTripOk: roundTrip === sample,
+              intoRead: into.read,
+              intoWritten: into.written,
+              aborted,
+              signalAborted: ac.signal.aborted,
+              cloneOk: cloned.a[1] === 2 && cloned.m.get("k") === "v",
+              canvasWidthOk: w > 0,
+              pngUrl: dataUrl.startsWith("data:image/png;base64,"),
+              iframeSafe: iframeWin === null,
+              domExc: new DOMException("stop", "AbortError").name,
+            });
+          </script>
+        </body></html>"#,
+    );
+    let stats = rt.execute_page_scripts(&mut doc, &mut client, "https://example.org/");
+    assert_eq!(stats.scripts_failed, 0, "stats={stats:?}");
+    let out = doc.text_content(doc.get_element_by_id_within(doc.root, "out").unwrap());
+    assert!(out.contains(r#""roundTripOk":true"#), "{out}");
+    assert!(out.contains(r#""intoRead":6"#), "{out}");
+    assert!(out.contains(r#""intoWritten":6"#), "{out}");
+    assert!(out.contains(r#""aborted":true"#), "{out}");
+    assert!(out.contains(r#""signalAborted":true"#), "{out}");
+    assert!(out.contains(r#""cloneOk":true"#), "{out}");
+    assert!(out.contains(r#""canvasWidthOk":true"#), "{out}");
+    assert!(out.contains(r#""pngUrl":true"#), "{out}");
+    assert!(out.contains(r#""iframeSafe":true"#), "{out}");
+    assert!(out.contains(r#""domExc":"AbortError""#), "{out}");
+}

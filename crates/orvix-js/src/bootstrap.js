@@ -773,14 +773,76 @@
         getContext(kind) {
             if (String(this.tagName || "").toLowerCase() !== "canvas") return null;
             const canvas = this;
+            const gradStub = { addColorStop() {} };
             const ctx2d = {
                 canvas,
                 fillStyle: "#000",
+                strokeStyle: "#000",
+                lineWidth: 1,
+                lineCap: "butt",
+                lineJoin: "miter",
+                miterLimit: 10,
+                globalAlpha: 1,
+                globalCompositeOperation: "source-over",
+                shadowBlur: 0,
+                shadowColor: "rgba(0,0,0,0)",
+                shadowOffsetX: 0,
+                shadowOffsetY: 0,
                 font: "10px sans-serif",
+                textAlign: "start",
                 textBaseline: "alphabetic",
+                save() {},
+                restore() {},
+                translate() {},
+                rotate() {},
+                scale() {},
+                transform() {},
+                setTransform() {},
+                resetTransform() {},
+                beginPath() {},
+                closePath() {},
+                moveTo() {},
+                lineTo() {},
+                bezierCurveTo() {},
+                quadraticCurveTo() {},
+                arc() {},
+                arcTo() {},
+                ellipse() {},
+                rect() {},
+                roundRect() {},
+                fill() {},
+                stroke() {},
+                clip() {},
                 fillText() {},
+                strokeText() {},
                 clearRect() {},
                 fillRect() {},
+                strokeRect() {},
+                drawImage() {},
+                setLineDash() {},
+                getLineDash() { return []; },
+                createLinearGradient() { return gradStub; },
+                createRadialGradient() { return gradStub; },
+                createPattern() { return null; },
+                measureText(text) {
+                    const s = text === undefined || text === null ? "" : String(text);
+                    const width = s.length * 6;
+                    return {
+                        width,
+                        actualBoundingBoxAscent: 8,
+                        actualBoundingBoxDescent: 2,
+                        actualBoundingBoxLeft: 0,
+                        actualBoundingBoxRight: width,
+                        fontBoundingBoxAscent: 9,
+                        fontBoundingBoxDescent: 2,
+                    };
+                },
+                createImageData(w, h) {
+                    const width = Math.max(0, w | 0);
+                    const height = Math.max(0, h | 0);
+                    return { data: new Uint8ClampedArray(width * height * 4), width, height };
+                },
+                putImageData() {},
                 getImageData(x, y, w, h) {
                     const width = Math.max(0, w | 0);
                     const height = Math.max(0, h | 0);
@@ -788,6 +850,19 @@
                 },
             };
             return String(kind || "").toLowerCase() === "2d" ? ctx2d : null;
+        }
+        toDataURL() {
+            if (String(this.tagName || "").toLowerCase() !== "canvas") return "";
+            // 1x1 transparent PNG
+            return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+        }
+        get contentWindow() {
+            if (String(this.tagName || "").toLowerCase() !== "iframe") return undefined;
+            return null;
+        }
+        get contentDocument() {
+            if (String(this.tagName || "").toLowerCase() !== "iframe") return undefined;
+            return null;
         }
         get innerText() { return host.getText(getNodeId(this)); }
         set innerText(v) { this.textContent = v; }
@@ -1722,6 +1797,12 @@
             }
         }
         const body = opts.body === undefined || opts.body === null ? null : String(opts.body);
+        if (opts.signal && opts.signal.aborted) {
+            const reason = opts.signal.reason !== undefined
+                ? opts.signal.reason
+                : new DOMException("The operation was aborted.", "AbortError");
+            return Promise.reject(reason);
+        }
         try {
             const raw = host.fetch(url, method, JSON.stringify(headersList), body);
             const data = JSON.parse(raw);
@@ -1737,12 +1818,19 @@
                 url: data.url || url,
                 headers: makeHeaders(data.headers),
                 text() { return Promise.resolve(bodyText); },
+                arrayBuffer() {
+                    const bytes = new TextEncoder().encode(bodyText);
+                    return Promise.resolve(bytes.buffer);
+                },
                 json() {
                     try {
                         return Promise.resolve(JSON.parse(bodyText));
                     } catch (e) {
                         return Promise.reject(e);
                     }
+                },
+                clone() {
+                    return Object.assign({}, resp);
                 },
             };
             return Promise.resolve(resp);
@@ -2230,6 +2318,307 @@
         }
     }
 
+    // --- DOMException, TextEncoder, TextDecoder, AbortController, structuredClone ---
+    class DOMException extends Error {
+        constructor(message = "", name = "Error") {
+            super(String(message));
+            this.name = String(name);
+            this.code = name === "AbortError" ? 20 : 0;
+        }
+    }
+
+    function encodeUtf8Bytes(input) {
+        const str = input === undefined ? "" : String(input);
+        const bytes = [];
+        for (let i = 0; i < str.length; i++) {
+            let cp = str.charCodeAt(i);
+            if (cp >= 0xd800 && cp <= 0xdbff) {
+                if (i + 1 < str.length) {
+                    const low = str.charCodeAt(i + 1);
+                    if (low >= 0xdc00 && low <= 0xdfff) {
+                        cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00);
+                        i++;
+                    } else {
+                        cp = 0xfffd;
+                    }
+                } else {
+                    cp = 0xfffd;
+                }
+            } else if (cp >= 0xdc00 && cp <= 0xdfff) {
+                cp = 0xfffd;
+            }
+            if (cp <= 0x7f) {
+                bytes.push(cp);
+            } else if (cp <= 0x7ff) {
+                bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+            } else if (cp <= 0xffff) {
+                bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+            } else {
+                bytes.push(
+                    0xf0 | (cp >> 18),
+                    0x80 | ((cp >> 12) & 0x3f),
+                    0x80 | ((cp >> 6) & 0x3f),
+                    0x80 | (cp & 0x3f)
+                );
+            }
+        }
+        return new Uint8Array(bytes);
+    }
+
+    class TextEncoder {
+        get encoding() { return "utf-8"; }
+        encode(input = "") {
+            return encodeUtf8Bytes(input);
+        }
+        encodeInto(source, destination) {
+            const s = source === undefined ? "" : String(source);
+            if (!(destination instanceof Uint8Array)) {
+                throw new TypeError("TextEncoder.encodeInto requires a Uint8Array destination");
+            }
+            let read = 0;
+            let written = 0;
+            for (let i = 0; i < s.length; i++) {
+                const ch = s.charCodeAt(i);
+                const units = (ch >= 0xd800 && ch <= 0xdbff && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xdc00 && s.charCodeAt(i + 1) <= 0xdfff) ? 2 : 1;
+                const chunk = encodeUtf8Bytes(s.slice(i, i + units));
+                if (written + chunk.length > destination.length) break;
+                destination.set(chunk, written);
+                written += chunk.length;
+                read += units;
+                if (units === 2) i++;
+            }
+            return { read, written };
+        }
+    }
+
+    class TextDecoder {
+        constructor(label = "utf-8", options = {}) {
+            const norm = String(label || "utf-8").trim().toLowerCase();
+            if (norm !== "utf-8" && norm !== "utf8" && norm !== "unicode-1-1-utf-8") {
+                this._encoding = norm;
+            } else {
+                this._encoding = "utf-8";
+            }
+            this._fatal = !!(options && options.fatal);
+            this._ignoreBOM = !!(options && options.ignoreBOM);
+        }
+        get encoding() { return this._encoding; }
+        get fatal() { return this._fatal; }
+        get ignoreBOM() { return this._ignoreBOM; }
+        decode(input) {
+            if (input === undefined || input === null) return "";
+            let bytes;
+            if (input instanceof ArrayBuffer) {
+                bytes = new Uint8Array(input);
+            } else if (ArrayBuffer.isView(input)) {
+                bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            } else {
+                throw new TypeError("TextDecoder.decode expects an ArrayBuffer or ArrayBufferView");
+            }
+            let i = 0;
+            if (!this._ignoreBOM && bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+                i = 3;
+            }
+            let out = "";
+            while (i < bytes.length) {
+                const b0 = bytes[i++];
+                if (b0 <= 0x7f) {
+                    out += String.fromCharCode(b0);
+                } else if ((b0 & 0xe0) === 0xc0) {
+                    if (i >= bytes.length) {
+                        if (this._fatal) throw new TypeError("Invalid UTF-8 sequence");
+                        out += "\ufffd";
+                        break;
+                    }
+                    const b1 = bytes[i++];
+                    if ((b1 & 0xc0) !== 0x80) {
+                        if (this._fatal) throw new TypeError("Invalid UTF-8 sequence");
+                        out += "\ufffd";
+                        i--;
+                        continue;
+                    }
+                    const cp = ((b0 & 0x1f) << 6) | (b1 & 0x3f);
+                    if (cp < 0x80) {
+                        if (this._fatal) throw new TypeError("Overlong UTF-8 sequence");
+                        out += "\ufffd";
+                    } else {
+                        out += String.fromCharCode(cp);
+                    }
+                } else if ((b0 & 0xf0) === 0xe0) {
+                    if (i + 1 >= bytes.length) {
+                        if (this._fatal) throw new TypeError("Invalid UTF-8 sequence");
+                        out += "\ufffd";
+                        break;
+                    }
+                    const b1 = bytes[i++];
+                    const b2 = bytes[i++];
+                    if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) {
+                        if (this._fatal) throw new TypeError("Invalid UTF-8 sequence");
+                        out += "\ufffd";
+                        continue;
+                    }
+                    const cp = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+                    if (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff)) {
+                        if (this._fatal) throw new TypeError("Invalid UTF-8 code point");
+                        out += "\ufffd";
+                    } else {
+                        out += String.fromCharCode(cp);
+                    }
+                } else if ((b0 & 0xf8) === 0xf0) {
+                    if (i + 2 >= bytes.length) {
+                        if (this._fatal) throw new TypeError("Invalid UTF-8 sequence");
+                        out += "\ufffd";
+                        break;
+                    }
+                    const b1 = bytes[i++];
+                    const b2 = bytes[i++];
+                    const b3 = bytes[i++];
+                    if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) {
+                        if (this._fatal) throw new TypeError("Invalid UTF-8 sequence");
+                        out += "\ufffd";
+                        continue;
+                    }
+                    const cp = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+                    if (cp < 0x10000 || cp > 0x10ffff) {
+                        if (this._fatal) throw new TypeError("Invalid UTF-8 code point");
+                        out += "\ufffd";
+                    } else {
+                        const off = cp - 0x10000;
+                        out += String.fromCharCode(0xd800 + (off >> 10), 0xdc00 + (off & 0x3ff));
+                    }
+                } else {
+                    if (this._fatal) throw new TypeError("Invalid UTF-8 lead byte");
+                    out += "\ufffd";
+                }
+            }
+            return out;
+        }
+    }
+
+    class AbortSignal {
+        constructor() {
+            this.aborted = false;
+            this.reason = undefined;
+            this.onabort = null;
+            this._listeners = [];
+        }
+        addEventListener(type, fn, options) {
+            if (String(type) !== "abort" || typeof fn !== "function") return;
+            this._listeners.push({ fn, once: !!(options && options.once) });
+        }
+        removeEventListener(type, fn) {
+            if (String(type) !== "abort") return;
+            this._listeners = this._listeners.filter((e) => e.fn !== fn);
+        }
+        dispatchEvent(ev) {
+            if (!ev || ev.type !== "abort") return true;
+            if (typeof this.onabort === "function") {
+                try { this.onabort.call(this, ev); } catch (e) { console.error(String(e)); }
+            }
+            const list = this._listeners.slice();
+            this._listeners = this._listeners.filter((e) => !e.once);
+            for (let i = 0; i < list.length; i++) {
+                try { list[i].fn.call(this, ev); } catch (e) { console.error(String(e)); }
+            }
+            return true;
+        }
+        throwIfAborted() {
+            if (this.aborted) {
+                throw this.reason !== undefined
+                    ? this.reason
+                    : new DOMException("The operation was aborted.", "AbortError");
+            }
+        }
+        _triggerAbort(reason) {
+            if (this.aborted) return;
+            this.aborted = true;
+            this.reason = reason !== undefined
+                ? reason
+                : new DOMException("The operation was aborted.", "AbortError");
+            const ev = new Event("abort");
+            ev.target = this;
+            ev.currentTarget = this;
+            this.dispatchEvent(ev);
+        }
+        static abort(reason) {
+            const sig = new AbortSignal();
+            sig._triggerAbort(reason);
+            return sig;
+        }
+        static timeout(ms) {
+            const sig = new AbortSignal();
+            setTimeoutFn(() => {
+                sig._triggerAbort(new DOMException("The operation timed out.", "TimeoutError"));
+            }, Math.max(0, Number(ms) || 0));
+            return sig;
+        }
+        static any(signals) {
+            const out = new AbortSignal();
+            const list = Array.from(signals || []);
+            for (let i = 0; i < list.length; i++) {
+                const s = list[i];
+                if (!s) continue;
+                if (s.aborted) {
+                    out._triggerAbort(s.reason);
+                    return out;
+                }
+                if (typeof s.addEventListener === "function") {
+                    s.addEventListener("abort", () => out._triggerAbort(s.reason), { once: true });
+                }
+            }
+            return out;
+        }
+    }
+
+    class AbortController {
+        constructor() {
+            this.signal = new AbortSignal();
+        }
+        abort(reason) {
+            this.signal._triggerAbort(reason);
+        }
+    }
+
+    function structuredCloneFn(value, seen = new WeakMap()) {
+        if (value === null || typeof value !== "object") return value;
+        if (seen.has(value)) return seen.get(value);
+        if (value instanceof Date) return new Date(value.getTime());
+        if (value instanceof RegExp) return new RegExp(value.source, value.flags);
+        if (value instanceof ArrayBuffer) return value.slice(0);
+        if (ArrayBuffer.isView(value)) {
+            if (value instanceof DataView) {
+                return new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+            }
+            return new value.constructor(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+        }
+        if (value instanceof Map) {
+            const out = new Map();
+            seen.set(value, out);
+            value.forEach((v, k) => out.set(structuredCloneFn(k, seen), structuredCloneFn(v, seen)));
+            return out;
+        }
+        if (value instanceof Set) {
+            const out = new Set();
+            seen.set(value, out);
+            value.forEach((v) => out.add(structuredCloneFn(v, seen)));
+            return out;
+        }
+        if (Array.isArray(value)) {
+            const out = new Array(value.length);
+            seen.set(value, out);
+            for (let i = 0; i < value.length; i++) out[i] = structuredCloneFn(value[i], seen);
+            return out;
+        }
+        const out = {};
+        seen.set(value, out);
+        const keys = Object.keys(value);
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            out[k] = structuredCloneFn(value[k], seen);
+        }
+        return out;
+    }
+
     // --- Wire global window object ---
     const windowObj = globalThis;
     windowObj.window = windowObj;
@@ -2244,6 +2633,12 @@
     windowObj.Event = Event;
     windowObj.CustomEvent = CustomEvent;
     windowObj.PopStateEvent = PopStateEvent;
+    windowObj.DOMException = DOMException;
+    windowObj.TextEncoder = TextEncoder;
+    windowObj.TextDecoder = TextDecoder;
+    windowObj.AbortSignal = AbortSignal;
+    windowObj.AbortController = AbortController;
+    windowObj.structuredClone = structuredCloneFn;
     windowObj.Element = Element;
     windowObj.ShadowRoot = ShadowRoot;
     windowObj.Node = NodeBase;
