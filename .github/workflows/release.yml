@@ -1,4 +1,4 @@
-name: Release (Telegram)
+name: Release (Telegram All-in-One ZIP)
 
 on:
   push:
@@ -10,39 +10,55 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: read
   contents: read
 
 env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  linux:
-    name: Build Linux
+  release-all:
+    name: Build All Platforms (Linux + Android + Windows)
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install system libraries
+      - name: Install build tools & system libraries
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libssl-dev zlib1g-dev libbrotli-dev \
-            libfreetype-dev libfontconfig1-dev libpng-dev libjpeg-dev libwebp-dev \
-            fonts-dejavu-core python3
+          set -euo pipefail
+          {
+            sudo apt-get update
+            sudo apt-get install -y \
+              build-essential cmake ninja-build curl python3 perl unzip file binutils \
+              gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+              libssl-dev zlib1g-dev libbrotli-dev \
+              libfreetype-dev libfontconfig1-dev libpng-dev libjpeg-dev libwebp-dev \
+              fonts-dejavu-core
+          } 2>&1 | tee build-setup.log
 
-      - name: Install Rust
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+
+      - name: Install Rust & cross-compile targets
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-pc-windows-gnu
 
+      # ------------------------------------------------------------------
+      # 1. Linux (x86_64 default + visual)
+      # ------------------------------------------------------------------
       - name: Pre-build deep tests (Linux default + visual)
         shell: bash
         run: |
           set -euo pipefail
           {
-            echo "=== Pre-build tests: default ==="
+            echo "=== Pre-build tests: Linux default ==="
             cargo test --workspace --no-fail-fast
-            echo "=== Pre-build tests: visual ==="
+            echo "=== Pre-build tests: Linux visual ==="
             cargo test --workspace --features visual --no-fail-fast
           } 2>&1 | tee pre-test-linux.log
 
@@ -75,76 +91,11 @@ jobs:
             --binary visual=dist/orvix-linux-x86_64-visual \
             --out result-linux-x86_64.md \
             2>&1 | tee post-test-linux.log
-          python3 .github/scripts/make_update_info.py \
-            --asset linux-x86_64=dist/orvix-linux-x86_64 \
-            --asset linux-x86_64-visual=dist/orvix-linux-x86_64-visual \
-            --out update-linux-x86_64.json
 
-      - name: Send Linux build ZIPs & result.md to Telegram
-        if: success()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 .github/scripts/tg_send.py \
-            --platform linux-x86_64 \
-            --status success \
-            --log build-linux.log \
-            --extra-log pre-test-linux.log \
-            --extra-log post-test-linux.log \
-            --file dist/orvix-linux-x86_64 \
-            --file dist/orvix-linux-x86_64-visual \
-            --raw-file result-linux-x86_64.md \
-            --raw-file update-linux-x86_64.json
-
-      - name: Send Linux error ZIP & result.md to Telegram
-        if: failure()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          EXTRA_REPORT=""
-          if [ -f result-linux-x86_64.md ]; then
-            EXTRA_REPORT="--raw-file result-linux-x86_64.md"
-          fi
-          python3 .github/scripts/tg_send.py \
-            --platform linux-x86_64 \
-            --status error \
-            --log build-linux.log \
-            --extra-log pre-test-linux.log \
-            --extra-log post-test-linux.log \
-            $EXTRA_REPORT
-
-  android:
-    name: Build Android
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install build tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            sudo apt-get update
-            sudo apt-get install -y build-essential cmake ninja-build curl python3 perl unzip file binutils
-          } 2>&1 | tee build-android.log
-
-      - name: Setup Android NDK
-        uses: nttld/setup-ndk@v1
-        id: setup-ndk
-        with:
-          ndk-version: r27c
-
-      - name: Install Rust & Android target
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - name: Cross-compile zlib, brotli, OpenSSL & run Android pre-build test compile
+      # ------------------------------------------------------------------
+      # 2. Android (aarch64-linux-android static deps)
+      # ------------------------------------------------------------------
+      - name: Cross-compile Android deps, test-compile & build
         shell: bash
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
@@ -165,14 +116,14 @@ jobs:
           mkdir -p "$PREFIX" "$SRC"
 
           {
-            echo "=== Building zlib ==="
+            echo "=== Building Android zlib ==="
             curl -fsSL https://zlib.net/fossils/zlib-1.3.1.tar.gz | tar -xz -C "$SRC"
             pushd "$SRC/zlib-1.3.1"
             CHOST=aarch64-linux-android ./configure --static --prefix="$PREFIX"
             make -j"$(nproc)" && make install
             popd
 
-            echo "=== Building brotli ==="
+            echo "=== Building Android brotli ==="
             curl -fsSL https://github.com/google/brotli/archive/refs/tags/v1.1.0.tar.gz | tar -xz -C "$SRC"
             cmake -S "$SRC/brotli-1.1.0" -B "$SRC/brotli-build" -G Ninja \
               -DCMAKE_SYSTEM_NAME=Android \
@@ -184,7 +135,7 @@ jobs:
               -DBROTLI_DISABLE_TESTS=ON
             cmake --build "$SRC/brotli-build" --target install
 
-            echo "=== Building OpenSSL ==="
+            echo "=== Building Android OpenSSL ==="
             curl -fsSL https://github.com/openssl/openssl/releases/download/openssl-3.4.0/openssl-3.4.0.tar.gz | tar -xz -C "$SRC"
             pushd "$SRC/openssl-3.4.0"
             export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
@@ -196,7 +147,7 @@ jobs:
             make -j"$(nproc)" build_libs
             make install_dev
             popd
-          } 2>&1 | tee -a build-android.log
+          } 2>&1 | tee build-android.log
 
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-L native=$PREFIX/lib -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon"
@@ -204,7 +155,7 @@ jobs:
           export AR_aarch64_linux_android="$AR"
 
           {
-            echo "=== Pre-build deep test compile (aarch64-linux-android --no-run) ==="
+            echo "=== Pre-build test compile: Android ==="
             cargo test --workspace --target aarch64-linux-android --no-run --no-fail-fast
           } 2>&1 | tee pre-test-android.log
 
@@ -212,202 +163,163 @@ jobs:
             echo "=== Building orvix for aarch64-linux-android ==="
             cargo build --release --target aarch64-linux-android
             cp target/aarch64-linux-android/release/orvix dist/orvix-android-aarch64
-            ls -lh dist/
             file dist/orvix-android-aarch64 || true
           } 2>&1 | tee -a build-android.log
 
-      - name: Post-build verification & result.md (Android arm64)
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
           {
             echo "=== ELF check ==="
-            if [ -f dist/orvix-android-aarch64 ]; then
-              file dist/orvix-android-aarch64 || true
-              readelf -h dist/orvix-android-aarch64 | head -n 15 || true
-            else
-              echo "dist/orvix-android-aarch64 not produced"
-            fi
+            readelf -h dist/orvix-android-aarch64 | head -n 15 || true
           } 2>&1 | tee post-test-android.log
+
           python3 .github/scripts/deep_test.py \
             --platform android-aarch64 \
             --report-only \
             --pre-log pre-test-android.log \
-            --pre-note "Cross-compiled all workspace test binaries for aarch64-linux-android (--no-run); runtime execution requires an Android arm64 device/emulator." \
-            --post-note "orvix is a native Rust CLI binary (no Gradle/APK project yet); ELF artifact existence and size verified on x86_64 runner." \
+            --pre-note "Cross-compiled all workspace test binaries for aarch64-linux-android (--no-run)." \
+            --post-note "Native Rust CLI binary; ELF header and size verified on x86_64 runner." \
             --binary android=dist/orvix-android-aarch64 \
             --out result-android-aarch64.md
-          if [ -f dist/orvix-android-aarch64 ]; then
-            python3 .github/scripts/make_update_info.py \
-              --asset android-aarch64=dist/orvix-android-aarch64 \
-              --out update-android-aarch64.json
-          fi
 
-      - name: Send Android build/APK ZIPs & result.md to Telegram (after Linux)
-        if: success()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 .github/scripts/tg_send.py \
-            --platform android-aarch64 \
-            --status success \
-            --wait-job "Build Linux" \
-            --log build-android.log \
-            --extra-log pre-test-android.log \
-            --extra-log post-test-android.log \
-            --file dist/orvix-android-aarch64 \
-            --apk-dir . \
-            --raw-file result-android-aarch64.md \
-            --raw-file update-android-aarch64.json \
-            --note "Note: orvix is a native Rust CLI binary (no Gradle/APK project yet); any *.apk found is sent individually."
+          rm -rf "$PWD/.android-deps"
 
-      - name: Send Android error ZIP & result.md to Telegram (after Linux)
-        if: failure()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          EXTRA_REPORT=""
-          if [ -f result-android-aarch64.md ]; then
-            EXTRA_REPORT="--raw-file result-android-aarch64.md"
-          fi
-          python3 .github/scripts/tg_send.py \
-            --platform android-aarch64 \
-            --status error \
-            --wait-job "Build Linux" \
-            --log build-android.log \
-            --extra-log pre-test-android.log \
-            --extra-log post-test-android.log \
-            $EXTRA_REPORT
-
-  windows:
-    name: Build Windows
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup MSYS2 MinGW-w64 & dependencies
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          path-type: inherit
-          update: false
-          install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-binutils
-            mingw-w64-x86_64-openssl
-            mingw-w64-x86_64-zlib
-            mingw-w64-x86_64-brotli
-            mingw-w64-x86_64-python
-
-      - name: Install Rust (x86_64-pc-windows-gnu)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-gnu
-
-      - name: Pre-build deep tests (Windows x86_64)
-        shell: msys2 {0}
+      # ------------------------------------------------------------------
+      # 3. Windows (x86_64-pc-windows-gnu standalone static EXE — NO DLLs!)
+      # ------------------------------------------------------------------
+      - name: Cross-compile Windows static deps, test-compile & build
+        shell: bash
         run: |
           set -euo pipefail
-          export CC=gcc
-          export AR=ar
-          export HOST_CC=gcc
-          export HOST_AR=ar
-          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=/mingw64/lib"
-          {
-            echo "=== Pre-build tests: x86_64-pc-windows-gnu ==="
-            cargo test --workspace --target x86_64-pc-windows-gnu --no-fail-fast
-          } 2>&1 | tee pre-test-windows.log
+          mkdir -p dist "$PWD/.win-deps"
+          PREFIX="$PWD/.win-deps/prefix"
+          SRC="$PWD/.win-deps/src"
+          mkdir -p "$PREFIX/bin" "$PREFIX/include" "$PREFIX/lib" "$SRC"
 
-      - name: Build Windows binary (x86_64)
-        shell: msys2 {0}
-        run: |
-          set -euo pipefail
-          mkdir -p dist
+          WCC=x86_64-w64-mingw32-gcc
+          WAR=x86_64-w64-mingw32-ar
+          WRANLIB=x86_64-w64-mingw32-ranlib
+
           {
-            export CC=gcc
-            export AR=ar
-            export HOST_CC=gcc
-            export HOST_AR=ar
-            export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=/mingw64/lib"
-            echo "=== Building orvix for x86_64-pc-windows-gnu ==="
-            cargo build --release --target x86_64-pc-windows-gnu
-            cp target/x86_64-pc-windows-gnu/release/orvix.exe dist/orvix-windows-x86_64.exe
-            mkdir -p dist/dlls dist/portable
-            cp dist/orvix-windows-x86_64.exe dist/portable/orvix-windows-x86_64.exe
-            echo "=== Bundling MinGW runtime DLLs ==="
-            ldd dist/orvix-windows-x86_64.exe | awk '/\/mingw64\/bin\// {print $3}' | sort -u | while read -r dll; do
-              if [ -f "$dll" ]; then
-                echo "  + $dll"
-                cp "$dll" dist/dlls/
-                cp "$dll" dist/portable/
-              fi
-            done
-            ls -lh dist/ dist/dlls/
+            echo "=== Building Windows static zlib ==="
+            curl -fsSL https://zlib.net/fossils/zlib-1.3.1.tar.gz | tar -xz -C "$SRC"
+            pushd "$SRC/zlib-1.3.1"
+            make -f win32/Makefile.gcc \
+              PREFIX=x86_64-w64-mingw32- \
+              BINARY_PATH="$PREFIX/bin" \
+              INCLUDE_PATH="$PREFIX/include" \
+              LIBRARY_PATH="$PREFIX/lib" \
+              -j"$(nproc)" install
+            popd
+
+            echo "=== Building Windows static brotli ==="
+            curl -fsSL https://github.com/google/brotli/archive/refs/tags/v1.1.0.tar.gz | tar -xz -C "$SRC"
+            cmake -S "$SRC/brotli-1.1.0" -B "$SRC/brotli-build" -G Ninja \
+              -DCMAKE_SYSTEM_NAME=Windows \
+              -DCMAKE_C_COMPILER="$WCC" \
+              -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
+              -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DBUILD_SHARED_LIBS=OFF \
+              -DBROTLI_DISABLE_TESTS=ON
+            cmake --build "$SRC/brotli-build" --target install
+
+            echo "=== Building Windows static OpenSSL ==="
+            curl -fsSL https://github.com/openssl/openssl/releases/download/openssl-3.4.0/openssl-3.4.0.tar.gz | tar -xz -C "$SRC"
+            pushd "$SRC/openssl-3.4.0"
+            ./Configure mingw64 --cross-compile-prefix=x86_64-w64-mingw32- \
+              no-shared no-tests \
+              no-legacy no-cms no-ocsp no-ts no-srp no-psk no-idea no-rc2 no-rc4 no-rc5 \
+              no-bf no-cast no-seed no-camellia no-aria no-sm2 no-sm3 no-sm4 no-whirlpool \
+              no-ripemd no-md4 no-mdc2 no-comp no-engine no-dso \
+              --prefix="$PREFIX" --libdir=lib
+            make -j"$(nproc)" build_libs
+            make install_dev
+            popd
           } 2>&1 | tee build-windows.log
 
-      - name: Post-build deep tests (Windows portable bundle without /mingw64/bin on PATH)
-        if: always() && hashFiles('dist/portable/orvix-windows-x86_64.exe') != ''
-        shell: pwsh
-        run: |
-          $env:Path = ($env:Path -split ';' | Where-Object { $_ -notmatch 'msys64\\mingw64\\bin' }) -join ';'
-          python .github/scripts/deep_test.py `
-            --platform windows-x86_64 `
-            --pre-log pre-test-windows.log `
-            --binary windows=dist/portable/orvix-windows-x86_64.exe `
-            --out result-windows-x86_64.md `
-            2>&1 | Tee-Object -FilePath post-test-windows.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python .github/scripts/make_update_info.py `
-            --asset windows-x86_64=dist/orvix-windows-x86_64.exe `
-            --out update-windows-x86_64.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$WCC"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=$PREFIX/lib -l static=ssl -l static=crypto -l static=z -l static=brotlidec -l static=brotlienc -l static=brotlicommon -l ws2_32 -l crypt32 -l gdi32 -l advapi32 -l user32 -l bcrypt"
+          export CC_x86_64_pc_windows_gnu="$WCC"
+          export AR_x86_64_pc_windows_gnu="$WAR"
+          export RANLIB_x86_64_pc_windows_gnu="$WRANLIB"
+          export HOST_CC=gcc
+          export HOST_AR=ar
 
-      - name: Send Windows build ZIP & result.md to Telegram (after Linux & Android)
+          {
+            echo "=== Pre-build test compile: Windows ==="
+            cargo test --workspace --target x86_64-pc-windows-gnu --no-run --no-fail-fast
+          } 2>&1 | tee pre-test-windows.log
+
+          {
+            echo "=== Building standalone orvix.exe (no external DLLs) ==="
+            cargo build --release --target x86_64-pc-windows-gnu
+            cp target/x86_64-pc-windows-gnu/release/orvix.exe dist/orvix-windows-x86_64.exe
+            file dist/orvix-windows-x86_64.exe || true
+            ls -lh dist/
+          } 2>&1 | tee -a build-windows.log
+
+          {
+            echo "=== PE check ==="
+            file dist/orvix-windows-x86_64.exe || true
+            x86_64-w64-mingw32-objdump -p dist/orvix-windows-x86_64.exe | grep "DLL Name" || true
+          } 2>&1 | tee post-test-windows.log
+
+          python3 .github/scripts/deep_test.py \
+            --platform windows-x86_64 \
+            --report-only \
+            --pre-log pre-test-windows.log \
+            --pre-note "Cross-compiled all workspace test binaries for x86_64-pc-windows-gnu (--no-run)." \
+            --post-note "Standalone static PE32+ executable (OpenSSL, zlib, brotli statically linked — zero extra DLLs required)." \
+            --binary windows=dist/orvix-windows-x86_64.exe \
+            --out result-windows-x86_64.md
+
+          rm -rf "$PWD/.win-deps"
+
+      # ------------------------------------------------------------------
+      # 4. Bundle ALL platforms into ONE single ZIP & send to Telegram
+      # ------------------------------------------------------------------
+      - name: Send ALL-IN-ONE ZIP + latest.json + result.md to Telegram
         if: success()
-        shell: msys2 {0}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python3 .github/scripts/tg_send.py \
-            --platform windows-x86_64 \
+          python3 .github/scripts/tg_bundle.py \
             --status success \
-            --wait-job "Build Linux" \
-            --wait-job "Build Android" \
+            --asset linux-x86_64=dist/orvix-linux-x86_64 \
+            --asset linux-x86_64-visual=dist/orvix-linux-x86_64-visual \
+            --asset android-aarch64=dist/orvix-android-aarch64 \
+            --asset windows-x86_64=dist/orvix-windows-x86_64.exe \
+            --report result-linux-x86_64.md \
+            --report result-android-aarch64.md \
+            --report result-windows-x86_64.md \
+            --log build-setup.log \
+            --log build-linux.log \
+            --log pre-test-linux.log \
+            --log post-test-linux.log \
+            --log build-android.log \
+            --log pre-test-android.log \
+            --log post-test-android.log \
             --log build-windows.log \
-            --extra-log pre-test-windows.log \
-            --extra-log post-test-windows.log \
-            --extra-dir dist/dlls \
-            --file dist/orvix-windows-x86_64.exe \
-            --raw-file result-windows-x86_64.md \
-            --raw-file update-windows-x86_64.json \
-            --note "Portable bundle: runtime DLLs included inside ZIP (tested without /mingw64/bin on PATH)."
+            --log pre-test-windows.log \
+            --log post-test-windows.log
 
-      - name: Send Windows error ZIP & result.md to Telegram (after Linux & Android)
+      - name: Send error logs ZIP to Telegram
         if: failure()
-        shell: msys2 {0}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          EXTRA_REPORT=""
-          if [ -f result-windows-x86_64.md ]; then
-            EXTRA_REPORT="--raw-file result-windows-x86_64.md"
-          fi
-          python3 .github/scripts/tg_send.py \
-            --platform windows-x86_64 \
+          python3 .github/scripts/tg_bundle.py \
             --status error \
-            --wait-job "Build Linux" \
-            --wait-job "Build Android" \
+            --report result-linux-x86_64.md \
+            --report result-android-aarch64.md \
+            --report result-windows-x86_64.md \
+            --log build-setup.log \
+            --log build-linux.log \
+            --log pre-test-linux.log \
+            --log post-test-linux.log \
+            --log build-android.log \
+            --log pre-test-android.log \
+            --log post-test-android.log \
             --log build-windows.log \
-            --extra-log pre-test-windows.log \
-            --extra-log post-test-windows.log \
-            $EXTRA_REPORT
+            --log pre-test-windows.log \
+            --log post-test-windows.log

@@ -45,12 +45,12 @@ fn main() {
         let src = vendor_dir.join(name);
         println!("cargo:rerun-if-changed={}", src.display());
         let obj = out_dir.join(format!("{}.o", name.trim_end_matches(".c")));
-        compile_c(&cc, &src, &obj, &vendor_dir, true, target_is_msvc);
+        compile_c(&cc, &src, &obj, &vendor_dir, true, target_is_msvc, is_windows);
         objects.push(obj);
     }
 
     let shim_obj = out_dir.join("orvix_qjs_shim.o");
-    compile_c(&cc, &shim_c, &shim_obj, &vendor_dir, false, target_is_msvc);
+    compile_c(&cc, &shim_c, &shim_obj, &vendor_dir, false, target_is_msvc, is_windows);
     objects.push(shim_obj);
 
     let archive = out_dir.join("liborvix_qjs.a");
@@ -75,7 +75,7 @@ fn main() {
         for name in &qjs_sources {
             let src = vendor_dir.join(name);
             let obj = out_dir.join(format!("host_{}.o", name.trim_end_matches(".c")));
-            compile_c(&host_cc, &src, &obj, &vendor_dir, true, host_is_msvc);
+            compile_c(&host_cc, &src, &obj, &vendor_dir, true, host_is_msvc, cfg!(windows));
             host_objects.push(obj);
         }
         let host_arch = out_dir.join("liborvix_qjs_host.a");
@@ -176,6 +176,7 @@ fn compile_c(
     include_dir: &Path,
     suppress_warnings: bool,
     is_msvc: bool,
+    is_windows_target: bool,
 ) {
     if suppress_warnings && is_up_to_date(src, obj) {
         return;
@@ -192,9 +193,11 @@ fn compile_c(
             cmd.arg("/w");
         }
     } else {
-        cmd.arg("-O2")
-            .arg("-fPIC")
-            .arg("-D_GNU_SOURCE")
+        cmd.arg("-O2");
+        if !is_windows_target {
+            cmd.arg("-fPIC");
+        }
+        cmd.arg("-D_GNU_SOURCE")
             .arg("-I")
             .arg(include_dir)
             .arg("-c")
