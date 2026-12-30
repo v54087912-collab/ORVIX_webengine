@@ -183,6 +183,16 @@ ORVIX_DISABLE_AUTO_UPDATE=1 orvix</pre>
       </div>
       <p>Headless AI commands (<code>get</code>, <code>data</code>, <code>crawl</code>, <code>mcp</code>, and <code>--serve</code>) never block on startup update checks, keeping stdout clean and startup latency low. If you use ORVIX inside Claude Code, Cursor, or OpenCode, restart the MCP client after updating so stale <code>orvix mcp</code> processes load the new binary.</p>
 
+      <h2 id="build-source">Build from Source</h2>
+      <p>ORVIX is open source under <code>MIT OR Apache-2.0</code>. If you prefer building locally, clone the repository from <a href="https://github.com/v54087912-collab/ORVIX_webengine">GitHub</a> with Rust stable (edition 2021) plus OpenSSL, zlib, and brotli development headers:</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>git clone https://github.com/v54087912-collab/ORVIX_webengine.git
+cd ORVIX_webengine
+cargo build --release
+cargo build --release --features visual</pre>
+      </div>
+
       <h2 id="doctor">Verify Your Setup with <code>orvix doctor</code></h2>
       <p>Run <code>orvix doctor</code> after installing to inspect OS and architecture detection, real RSS memory telemetry on Linux and Windows, DOM/AI single-pass mode, QuickJS-ng memory and timeout budgets, core SPA APIs (<code>Promise</code>, <code>MutationObserver</code>, <code>requestAnimationFrame</code>, <code>localStorage</code>, Shadow DOM), and JavaScript error diagnostics.</p>
       <div class="code-wrap">
@@ -208,9 +218,12 @@ orvix get https://example.org</pre>
           <source srcset="../assets/icon-64.webp" type="image/webp">
           <img src="../assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
         </picture>
-        <span>ORVIX &middot; All Rights Reserved</span>
+        <span>ORVIX &middot; Licensed under MIT OR Apache-2.0</span>
       </div>
       <div class="footer-links">
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine">GitHub</a>
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine/blob/main/SECURITY.md">Security</a>
         <a href="../">Home</a>
         <a href="../docs/">Docs</a>
         <a href="../ai-scraping/">AI Scraping</a>

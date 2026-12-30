@@ -51,3 +51,6 @@
 - 100-page parallel JSONL crawl (-j 4, dedup + error isolation): 3,888 pages/sec (Linux CI), 1,035 pages/sec (Windows CI)
 - Disk cache: `--cache-dir` with automatic `ETag` / `If-Modified-Since` HTTP 304 revalidation
 - Platforms: Linux x86_64 (default + visual), Windows x86_64 (standalone static EXE), Android AArch64 (ELF64 PIE)
+
+## License
+ORVIX is open source under MIT OR Apache-2.0. Source: https://github.com/v54087912-collab/ORVIX_webengine
