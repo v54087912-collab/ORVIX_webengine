@@ -1,27 +1,27 @@
 {
   "version": "1.3.0",
-  "commit": "8c8f844",
-  "notes": "ORVIX v1.3.0 (8c8f844) \u2014 Linux, Android, Windows",
+  "commit": "0948c17",
+  "notes": "ORVIX v1.3.0 (0948c17) \u2014 Linux, Android, Windows",
   "assets": {
     "linux-x86_64": {
       "url": "https://orvixweb.pages.dev/releases/orvix-linux-x86_64",
-      "sha256": "43d040a350c97a3cddbe046306dead2742332a3fd345403d4ca044312042b07d",
-      "size": 3478504
+      "sha256": "4207250e37e140a4b17fbd93a65825befa3ed91bce275c0e44e69b5113280b0b",
+      "size": 3547368
     },
     "linux-x86_64-visual": {
       "url": "https://orvixweb.pages.dev/releases/orvix-linux-x86_64-visual",
-      "sha256": "af8252ac28290381ef6e7130956b273b4cedc702376c77f10114431133d86e95",
-      "size": 3508328
+      "sha256": "5e8ca21b5bed71d19df879af865957e4cb59cfe7439381eee78364b9e7c046ba",
+      "size": 3577208
     },
     "android-aarch64": {
       "url": "https://orvixweb.pages.dev/releases/orvix-android-aarch64",
-      "sha256": "8266310ec37d2be41d22bab91dca60c63030eebf1f0cf9ec200b39b06b8e92c2",
-      "size": 7535368
+      "sha256": "ea8dd956b1b2e3e10cb6383aa50f1ce12241c384f0044238e0bca2c2fe2e6cc3",
+      "size": 7597040
     },
     "windows-x86_64": {
       "url": "https://orvixweb.pages.dev/releases/orvix-windows-x86_64.exe",
-      "sha256": "4062edaab48af134de9c8dbe2e10a9c1f7a007d1dd99c2b5dfec50ad3072587c",
-      "size": 9704960
+      "sha256": "c604796643491752c8e25997f3ec26aa3346c1927ebec766b10c7c74d793e561",
+      "size": 9778176
     }
   }
 }
