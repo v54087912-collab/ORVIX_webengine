@@ -12,7 +12,13 @@ members = [
 [workspace.package]
 version = "1.3.0"
 edition = "2021"
-license = "LicenseRef-Proprietary"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/v54087912-collab/ORVIX_webengine"
+homepage = "https://orvixweb.pages.dev/"
+description = "Minimal, privacy-first, AI-native web browser and headless scraping engine in pure Rust with zero crates.io dependencies"
+readme = "README.md"
+keywords = ["browser", "web-scraping", "rag", "mcp", "llm"]
+categories = ["web-programming", "command-line-utilities"]
 
 # Release profile: optimize for speed while LTO + strip keep the binary small.
 # Measured against opt-level = "z": "3" wins screenshot/JS/crawl time with a

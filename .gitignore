@@ -8,4 +8,10 @@ Cargo.lock
 .DS_Store
 /logs
 /build
+/Build
 /logo
+/tests/result/
+__pycache__/
+*.pyc
+.env
+.env.*
