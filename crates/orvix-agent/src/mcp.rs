@@ -156,7 +156,7 @@ impl<'a> McpServer<'a> {
                 (
                     "instructions",
                     JsonValue::string(
-                        "Drive a headless orvix session. Call navigate first (supports wait_for_selector, wait_for_text, wait_until, and per-call js_mem_mb/js_timeout_ms overrides), then snapshot/extract_data/click/fill/submit. Default profile is compat (sandboxed JS on, 64MB soft / 256MB auto-escalate); pass --profile privacy for JS off. screenshot returns a clean viewport PNG with is_blank detection unless path is set; pass chrome=true to include the URL/status bar.",
+                        "Drive a headless orvix session. Call navigate first (supports wait_for_selector, wait_for_text, wait_until, auto_captcha, and per-call js_mem_mb/js_timeout_ms overrides), then snapshot/extract_data/click/fill/submit. solve_captcha solves or injects a manual CAPTCHA token; without a solver key, screenshots + fill/click remain available for manual solving. Default profile is compat (sandboxed JS on, 64MB soft / 256MB auto-escalate); pass --profile privacy for JS off. screenshot returns a clean viewport PNG with is_blank detection unless path is set; pass chrome=true to include the URL/status bar.",
                     ),
                 ),
             ]),
@@ -539,6 +539,7 @@ fn is_known_tool(name: &str) -> bool {
             | "wait_timers"
             | "stats"
             | "cookies_clear"
+            | "solve_captcha"
             | "block_domain"
             | "search"
     )
@@ -587,6 +588,16 @@ fn validate_tool_arguments(name: &str, args: &JsonValue) -> Result<(), String> {
         "eval" => {
             if args.get_str("code").is_none() && args.get_str("expression").is_none() {
                 return Err("eval requires 'code' or 'expression'".into());
+            }
+        }
+        "solve_captcha" => {
+            if let Some(kind) = args.get_str("kind") {
+                if !kind.trim().is_empty() && crate::captcha::CaptchaKind::parse(kind).is_none() {
+                    return Err(format!(
+                        "unsupported captcha kind '{}' (expected recaptcha_v2, recaptcha_v3, hcaptcha, turnstile, or cloudflare_challenge)",
+                        kind
+                    ));
+                }
             }
         }
         "block_domain" => {
@@ -696,7 +707,16 @@ fn tool_definitions() -> Vec<JsonValue> {
                     ("wait_timeout_ms", schema_integer("Optional wait condition timeout in ms (max 30000)")),
                     ("js_mem_mb", schema_integer("Optional per-call QuickJS soft memory limit override in MB")),
                     ("js_mem_max_mb", schema_integer("Optional per-call QuickJS OOM auto-escalate ceiling override in MB")),
-                    ("js_timeout_ms", schema_integer("Optional per-call QuickJS execution timeout override in ms")),
+                    (
+                        "js_timeout_ms",
+                        schema_integer("Optional per-call QuickJS execution timeout override in ms"),
+                    ),
+                    (
+                        "auto_captcha",
+                        schema_boolean(
+                            "If true and a solver key is configured, auto-solve CAPTCHA after load",
+                        ),
+                    ),
                 ],
                 &["url"],
             ),
@@ -847,6 +867,26 @@ fn tool_definitions() -> Vec<JsonValue> {
             "cookies_clear",
             "Clear in-memory cookies and JS storage for this session.",
             empty_schema(),
+        ),
+        tool(
+            "solve_captcha",
+            "Detect and solve the CAPTCHA on the current page using the configured provider (CapSolver/2Captcha), or inject a manually supplied 'token'. Returns detection and injection details.",
+            schema_object(
+                vec![
+                    (
+                        "kind",
+                        schema_string(
+                            "Optional override: recaptcha_v2, recaptcha_v3, hcaptcha, turnstile, or cloudflare_challenge",
+                        ),
+                    ),
+                    ("sitekey", schema_string("Optional sitekey override")),
+                    (
+                        "token",
+                        schema_string("Optional manually solved response token to inject"),
+                    ),
+                ],
+                &[],
+            ),
         ),
         tool(
             "block_domain",

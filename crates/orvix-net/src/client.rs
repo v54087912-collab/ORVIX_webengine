@@ -21,6 +21,10 @@ use crate::cookies::CookieJar;
 use crate::decompress::{decode_content_encoding, ACCEPT_ENCODING};
 use crate::error::{NetError, Result};
 use crate::privacy::{PrivacyPolicy, PrivacyStats};
+use crate::profile::{
+    RuntimeProfile, COMPAT_ACCEPT, COMPAT_ACCEPT_LANGUAGE, COMPAT_SEC_CH_UA,
+    COMPAT_SEC_CH_UA_PLATFORM,
+};
 use crate::tls;
 use crate::url::{encode_form, percent_decode_bytes, Url};
 
@@ -257,6 +261,7 @@ impl HttpClient {
                 current_body.as_deref(),
                 cookie_header.as_deref(),
                 referer_header.as_deref(),
+                is_top_level_nav,
             )?;
 
             // Store cookies respecting third-party blocking.
@@ -480,6 +485,7 @@ impl HttpClient {
         body: Option<&[u8]>,
         cookie_header: Option<&str>,
         referer_header: Option<&str>,
+        is_top_level_nav: bool,
     ) -> Result<RawResponse> {
         let timeout = Duration::from_secs(self.policy.timeout_secs.max(1));
         let key = ConnKey {
@@ -491,15 +497,37 @@ impl HttpClient {
         use std::fmt::Write as _;
         let mut req = std::mem::take(&mut self.req_buf);
         req.clear();
-        let _ = write!(
-            req,
-            "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: text/html,application/xhtml+xml,text/css,text/plain,*/*;q=0.5\r\nAccept-Encoding: {}\r\nConnection: keep-alive\r\n",
-            method,
-            url.request_target(),
-            url.host_header(),
-            sanitize_header_value(&self.policy.user_agent),
-            ACCEPT_ENCODING,
-        );
+        let browser_headers = !matches!(self.policy.profile, RuntimeProfile::Privacy);
+        if browser_headers {
+            let _ = write!(
+                req,
+                "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: {}\r\nAccept-Language: {}\r\nAccept-Encoding: {}\r\nConnection: keep-alive\r\nsec-ch-ua: {}\r\nsec-ch-ua-mobile: ?0\r\nsec-ch-ua-platform: {}\r\nUpgrade-Insecure-Requests: 1\r\n",
+                method,
+                url.request_target(),
+                url.host_header(),
+                sanitize_header_value(&self.policy.user_agent),
+                COMPAT_ACCEPT,
+                COMPAT_ACCEPT_LANGUAGE,
+                ACCEPT_ENCODING,
+                COMPAT_SEC_CH_UA,
+                COMPAT_SEC_CH_UA_PLATFORM,
+            );
+            if is_top_level_nav {
+                req.push_str("Sec-Fetch-Site: none\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\n");
+            } else {
+                req.push_str("Sec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: no-cors\r\nSec-Fetch-Dest: empty\r\n");
+            }
+        } else {
+            let _ = write!(
+                req,
+                "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: text/html,application/xhtml+xml,text/css,text/plain,*/*;q=0.5\r\nAccept-Encoding: {}\r\nConnection: keep-alive\r\n",
+                method,
+                url.request_target(),
+                url.host_header(),
+                sanitize_header_value(&self.policy.user_agent),
+                ACCEPT_ENCODING,
+            );
+        }
         if self.policy.send_dnt_gpc {
             req.push_str("DNT: 1\r\nSec-GPC: 1\r\n");
         }

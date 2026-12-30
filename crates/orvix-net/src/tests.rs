@@ -689,6 +689,11 @@ fn privacy_and_compat_profiles_set_network_policy() {
     let (base, handle) = spawn_mock_server(|req| {
         let lower = req.to_ascii_lowercase();
         assert!(lower.contains("user-agent: mozilla/5.0"), "req={}", req);
+        assert!(lower.contains("accept-language: en-us,en;q=0.9\r\n"), "req={}", req);
+        assert!(lower.contains("sec-ch-ua:"), "req={}", req);
+        assert!(lower.contains("sec-fetch-mode: navigate\r\n"), "req={}", req);
+        assert!(lower.contains("sec-fetch-dest: document\r\n"), "req={}", req);
+        assert!(lower.contains("upgrade-insecure-requests: 1\r\n"), "req={}", req);
         assert!(!lower.contains("dnt: 1\r\n"), "compat must not send DNT: {}", req);
         assert!(
             lower.contains("accept-encoding: gzip, deflate, br\r\n"),
@@ -852,4 +857,51 @@ fn http11_keep_alive_pool_reuses_multiple_hosts() {
         client.connections_opened, 2,
         "interleaved A->B->A requests should reuse A's pooled connection"
     );
+}
+
+#[test]
+fn cookie_jar_save_and_load_roundtrip() {
+    let path = format!(
+        "/tmp/orvix_net_cookies_{}_{}.txt",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let site = Url::parse("https://example.org/app").unwrap();
+    let mut jar = CookieJar::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    assert!(jar.set_cookie_at(
+        "sid=abc123; Path=/; HttpOnly; Secure; SameSite=Lax",
+        &site,
+        "example.org",
+        true,
+        now,
+    ));
+    assert!(jar.set_cookie_at(
+        "theme=dark; Domain=.example.org; Path=/; Max-Age=3600; SameSite=Strict",
+        &site,
+        "example.org",
+        true,
+        now,
+    ));
+    assert_eq!(jar.save_file(&path).unwrap(), 2);
+
+    let mut loaded = CookieJar::new();
+    assert_eq!(loaded.load_file(&path).unwrap(), 2);
+    let header = loaded
+        .cookie_header_for_at(&site, "example.org", true, true, now)
+        .unwrap();
+    assert!(header.contains("sid=abc123"), "header={}", header);
+    assert!(header.contains("theme=dark"), "header={}", header);
+    let sid = loaded.cookies().iter().find(|c| c.name == "sid").unwrap();
+    assert!(sid.http_only && sid.secure && sid.host_only);
+    let theme = loaded.cookies().iter().find(|c| c.name == "theme").unwrap();
+    assert!(!theme.host_only && theme.domain == "example.org");
+    assert_eq!(theme.same_site, SameSite::Strict);
+    let _ = std::fs::remove_file(&path);
 }

@@ -18,12 +18,12 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Condvar, Mutex,
 };
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use args::{parse_args, usage_text, Mode, Options};
 use orvix_agent::{
     parse_json, read_rss_kb, run_http_server, run_mcp_stdio_loop, run_stdio_loop, stringify,
-    BrowserSession, JsonValue, SessionConfig,
+    BrowserSession, CaptchaConfig, JsonValue, SessionConfig,
 };
 use orvix_dom::{extract_sitemap_urls, strip_repeated_blocks, ExtractMode};
 use interactive::run_interactive;
@@ -82,11 +82,31 @@ fn build_session_full(
     cfg.block_trackers = opts.block_trackers;
     cfg.timeout_secs = opts.timeout_secs;
     cfg.max_response_bytes = opts.max_bytes;
-    cfg.enable_js = enable_js;
+    // CAPTCHA token injection uses the page JS realm; auto-solve enables it outside privacy profile.
+    cfg.enable_js = enable_js || (opts.auto_captcha && opts.profile != args::RuntimeProfile::Privacy);
     cfg.skip_css_cascade = opts.profile == args::RuntimeProfile::Ai && !opts.fetch_css && !enable_js;
     cfg.js_memory_limit_mb = opts.js_mem_mb;
     cfg.js_memory_max_mb = opts.js_mem_max_mb.max(opts.js_mem_mb);
     cfg.js_timeout_ms = opts.js_timeout_ms;
+    cfg.cookie_jar_path = opts.cookie_jar.clone();
+    let captcha_key = opts
+        .captcha_key
+        .clone()
+        .filter(|k| !k.trim().is_empty())
+        .or_else(|| env::var("CAPSOLVER_API_KEY").ok().filter(|k| !k.trim().is_empty()))
+        .or_else(|| env::var("ORVIX_CAPTCHA_KEY").ok().filter(|k| !k.trim().is_empty()));
+    let captcha_provider = opts
+        .captcha_provider
+        .clone()
+        .or_else(|| env::var("ORVIX_CAPTCHA_PROVIDER").ok().filter(|p| !p.trim().is_empty()))
+        .unwrap_or_else(|| "capsolver".to_string());
+    if captcha_key.is_some() || opts.auto_captcha || opts.captcha_provider.is_some() {
+        cfg.captcha = Some(CaptchaConfig::new(
+            captcha_provider,
+            captcha_key.unwrap_or_default(),
+            opts.auto_captcha,
+        ));
+    }
 
     let mut session = BrowserSession::new(cfg);
 
@@ -607,8 +627,24 @@ fn process_one_url_with_dedup(
             }
         }
     }
-    if opts.delay_ms > 0 {
-        std::thread::sleep(Duration::from_millis(opts.delay_ms));
+    if opts.delay_ms > 0 || opts.delay_jitter_ms > 0 {
+        let mut delay = opts.delay_ms;
+        if opts.delay_jitter_ms > 0 {
+            let mut hash: u64 = 1469598103934665603;
+            for b in url.bytes() {
+                hash ^= b as u64;
+                hash = hash.wrapping_mul(1099511628211);
+            }
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0);
+            let jitter = (nanos ^ hash) % (opts.delay_jitter_ms.saturating_add(1));
+            delay = delay.saturating_add(jitter);
+        }
+        if delay > 0 {
+            std::thread::sleep(Duration::from_millis(delay));
+        }
     }
     let dom_only_fast =
         (opts.selector.is_some() || format == args::DumpFormat::Links) && !opts.js_auto;

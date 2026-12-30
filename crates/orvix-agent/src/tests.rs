@@ -1418,3 +1418,70 @@ fn http_batch_endpoint_and_conditional_navigate_304() {
     );
     server_thread.join().unwrap();
 }
+
+#[test]
+fn captcha_detection_and_manual_token_injection() {
+    let html = r#"<html><head><title>Verify</title></head><body><div class="g-recaptcha" data-sitekey="SITE_KEY_1" data-callback="onCaptcha"></div><textarea name="g-recaptcha-response"></textarea><script>function onCaptcha(t){window.__cap = t;}</script></body></html>"#;
+    let cfg = SessionConfig {
+        enable_js: true,
+        ..SessionConfig::for_profile(RuntimeProfile::Compat)
+    };
+    let mut session = BrowserSession::new(cfg);
+    session
+        .navigate(&format!("data:text/html,{}", html))
+        .unwrap();
+    let det = session.detect_captcha().expect("captcha detected");
+    assert_eq!(det.kind.as_str(), "recaptcha_v2");
+    assert_eq!(det.sitekey.as_deref(), Some("SITE_KEY_1"));
+    let (_, warnings, _) = session.navigation_warnings();
+    assert!(warnings.iter().any(|w| w == "captcha_detected"), "warnings={warnings:?}");
+
+    let res = session
+        .solve_captcha(None, None, Some("MANUAL_TOKEN"))
+        .expect("manual token injected");
+    assert_eq!(res.get_str("provider"), Some("manual"));
+    assert_eq!(res.get_bool("injected"), Some(true));
+    assert!(session.last_captcha_result.is_some());
+    let (_, warnings, _) = session.navigation_warnings();
+    assert!(warnings.iter().any(|w| w == "captcha_solved"), "warnings={warnings:?}");
+    let cap = session.eval_js("window.__cap").unwrap();
+    assert_eq!(cap, "MANUAL_TOKEN");
+}
+
+#[test]
+fn cookie_jar_persistence_through_session_config() {
+    let path = unique_tmp_path("cookies.txt");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    {
+        let cfg = SessionConfig {
+            cookie_jar_path: Some(path.clone()),
+            ..SessionConfig::for_profile(RuntimeProfile::Compat)
+        };
+        let mut session = BrowserSession::new(cfg);
+        let url = orvix_net::Url::parse("https://example.org/").unwrap();
+        session.client.cookies.set_cookie_at(
+            "session=persisted",
+            &url,
+            "example.org",
+            true,
+            now,
+        );
+        session.navigate("data:text/html,<p>save</p>").unwrap();
+    }
+    let cfg = SessionConfig {
+        cookie_jar_path: Some(path.clone()),
+        ..SessionConfig::for_profile(RuntimeProfile::Compat)
+    };
+    let mut session = BrowserSession::new(cfg);
+    let url = orvix_net::Url::parse("https://example.org/").unwrap();
+    let header = session
+        .client
+        .cookies
+        .cookie_header_for_at(&url, "example.org", true, true, now)
+        .unwrap_or_default();
+    assert!(header.contains("session=persisted"), "header={header}");
+    let _ = fs::remove_file(&path);
+}

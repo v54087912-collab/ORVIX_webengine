@@ -95,6 +95,15 @@ pub struct Options {
     pub show_progress: bool,
     pub retries: usize,
     pub delay_ms: u64,
+    pub delay_jitter_ms: u64,
+    /// Optional persistent Netscape cookie-jar path.
+    pub cookie_jar: Option<String>,
+    /// CAPTCHA solver provider ("capsolver" or "2captcha").
+    pub captcha_provider: Option<String>,
+    /// CAPTCHA solver API key (or env CAPSOLVER_API_KEY / ORVIX_CAPTCHA_KEY).
+    pub captcha_key: Option<String>,
+    /// Automatically solve CAPTCHAs encountered during navigation.
+    pub auto_captcha: bool,
     pub out_dir: Option<String>,
     pub cache_dir: Option<String>,
     pub cache_ttl_secs: u64,
@@ -150,6 +159,11 @@ impl Options {
             show_progress: false,
             retries: 0,
             delay_ms: 0,
+            delay_jitter_ms: 0,
+            cookie_jar: None,
+            captcha_provider: None,
+            captcha_key: None,
+            auto_captcha: false,
             out_dir: None,
             cache_dir: None,
             cache_ttl_secs: 3600,
@@ -332,6 +346,54 @@ where
                     .parse()
                     .map_err(|_| format!("invalid --delay-ms value '{}'", val))?;
                 opts.delay_ms = ms;
+                i += 1;
+            }
+            "--delay-jitter-ms" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--delay-jitter-ms requires milliseconds".to_string())?;
+                let ms: u64 = val
+                    .parse()
+                    .map_err(|_| format!("invalid --delay-jitter-ms value '{}'", val))?;
+                opts.delay_jitter_ms = ms;
+                i += 1;
+            }
+            "--cookie-jar" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--cookie-jar requires a file path".to_string())?;
+                if val.is_empty() {
+                    return Err("--cookie-jar path must not be empty".to_string());
+                }
+                opts.cookie_jar = Some(val.clone());
+                i += 1;
+            }
+            "--auto-captcha" => opts.auto_captcha = true,
+            "--captcha-provider" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--captcha-provider requires capsolver|2captcha".to_string())?;
+                match val.to_ascii_lowercase().as_str() {
+                    "capsolver" | "2captcha" | "twocaptcha" => {
+                        opts.captcha_provider = Some(val.to_ascii_lowercase());
+                    }
+                    _ => {
+                        return Err(format!(
+                            "invalid --captcha-provider '{}': expected capsolver|2captcha",
+                            val
+                        ));
+                    }
+                }
+                i += 1;
+            }
+            "--captcha-key" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--captcha-key requires an API key".to_string())?;
+                if val.trim().is_empty() {
+                    return Err("--captcha-key must not be empty".to_string());
+                }
+                opts.captcha_key = Some(val.clone());
                 i += 1;
             }
             "--out-dir" => {
@@ -716,6 +778,41 @@ where
                                 .parse()
                                 .map_err(|_| format!("invalid --delay-ms value '{}'", v))?;
                             opts.delay_ms = ms;
+                        }
+                        "--delay-jitter-ms" => {
+                            let ms: u64 = v.parse().map_err(|_| {
+                                format!("invalid --delay-jitter-ms value '{}'", v)
+                            })?;
+                            opts.delay_jitter_ms = ms;
+                        }
+                        "--cookie-jar" => {
+                            if v.is_empty() {
+                                return Err("--cookie-jar path must not be empty".to_string());
+                            }
+                            opts.cookie_jar = Some(v.to_string());
+                        }
+                        "--auto-captcha" if v.eq_ignore_ascii_case("true") => {
+                            opts.auto_captcha = true;
+                        }
+                        "--auto-captcha" if v.eq_ignore_ascii_case("false") => {
+                            opts.auto_captcha = false;
+                        }
+                        "--captcha-provider" => match v.to_ascii_lowercase().as_str() {
+                            "capsolver" | "2captcha" | "twocaptcha" => {
+                                opts.captcha_provider = Some(v.to_ascii_lowercase());
+                            }
+                            _ => {
+                                return Err(format!(
+                                    "invalid --captcha-provider '{}': expected capsolver|2captcha",
+                                    v
+                                ));
+                            }
+                        },
+                        "--captcha-key" => {
+                            if v.trim().is_empty() {
+                                return Err("--captcha-key must not be empty".to_string());
+                            }
+                            opts.captcha_key = Some(v.to_string());
                         }
                         "--out-dir" => {
                             if v.is_empty() {
@@ -1144,6 +1241,11 @@ MODES:
   --progress               Print live crawl progress (pages/s, ok/err, RSS) to stderr
   --retries <N>            Retry failed fetches with exponential backoff (0..=10, default 0)
   --delay-ms <ms>          Polite per-worker delay between page fetches (default: 0)
+  --delay-jitter-ms <ms>   Add random 0..ms jitter on top of --delay-ms (default: 0)
+  --cookie-jar <path>      Persist cookies between runs (Netscape cookies.txt format)
+  --auto-captcha           Automatically solve detected CAPTCHAs when a solver key is set
+  --captcha-provider <p>   CAPTCHA provider: capsolver (default) or 2captcha
+  --captcha-key <key>      Solver API key (or env CAPSOLVER_API_KEY / ORVIX_CAPTCHA_KEY)
   --out-dir <dir>          Save each scraped page as a clean .md file (+ index.jsonl)
   --cache-dir <dir>        Cache scraped outputs on disk (skip unchanged/recent URLs)
   --cache-ttl <secs>       Disk cache TTL in seconds (default: 3600)
@@ -1908,5 +2010,53 @@ mod tests {
         assert!(parse_args(["search"]).is_err());
         assert!(parse_args(["search", "rust", "--limit", "0"]).is_err());
         assert!(parse_args(["search", "rust", "--limit", "51"]).is_err());
+    }
+
+    #[test]
+    fn parse_captcha_cookie_jar_and_jitter_flags() {
+        let cfg = parse_args([
+            "get",
+            "--cookie-jar",
+            "/tmp/cookies.txt",
+            "--auto-captcha",
+            "--captcha-provider",
+            "2captcha",
+            "--captcha-key",
+            "secret",
+            "--delay-ms",
+            "100",
+            "--delay-jitter-ms",
+            "50",
+            "https://example.org",
+        ])
+        .unwrap();
+        assert_eq!(cfg.options.cookie_jar.as_deref(), Some("/tmp/cookies.txt"));
+        assert!(cfg.options.auto_captcha);
+        assert_eq!(cfg.options.captcha_provider.as_deref(), Some("2captcha"));
+        assert_eq!(cfg.options.captcha_key.as_deref(), Some("secret"));
+        assert_eq!(cfg.options.delay_ms, 100);
+        assert_eq!(cfg.options.delay_jitter_ms, 50);
+
+        let eq = parse_args([
+            "get",
+            "https://example.org",
+            "--cookie-jar=/tmp/c2.txt",
+            "--auto-captcha=true",
+            "--captcha-provider=capsolver",
+            "--captcha-key=k",
+            "--delay-jitter-ms=25",
+        ])
+        .unwrap();
+        assert_eq!(eq.options.cookie_jar.as_deref(), Some("/tmp/c2.txt"));
+        assert!(eq.options.auto_captcha);
+        assert_eq!(eq.options.captcha_provider.as_deref(), Some("capsolver"));
+        assert_eq!(eq.options.captcha_key.as_deref(), Some("k"));
+        assert_eq!(eq.options.delay_jitter_ms, 25);
+
+        assert!(parse_args(["get", "https://x", "--captcha-provider", "bogus"]).is_err());
+        assert!(parse_args(["get", "https://x", "--captcha-provider=bogus"]).is_err());
+        assert!(parse_args(["get", "https://x", "--cookie-jar"]).is_err());
+        assert!(parse_args(["get", "https://x", "--captcha-key"]).is_err());
+        assert!(parse_args(["get", "https://x", "--delay-jitter-ms", "bad"]).is_err());
     }
 }

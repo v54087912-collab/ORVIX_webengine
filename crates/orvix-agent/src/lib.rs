@@ -1,8 +1,10 @@
+pub mod captcha;
 pub mod json;
 pub mod mcp;
 pub mod protocol;
 pub mod session;
 
+pub use captcha::{CaptchaConfig, CaptchaDetection, CaptchaKind};
 pub use json::{parse_json, stringify, stringify_pretty, JsonError, JsonValue};
 pub use mcp::{
     base64_encode, run_mcp_loop, run_mcp_stdio_loop, McpServer, MAX_MCP_MESSAGE_BYTES,

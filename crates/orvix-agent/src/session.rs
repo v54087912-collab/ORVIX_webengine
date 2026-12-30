@@ -24,6 +24,7 @@ use orvix_net::{
     SharedConnPool, SharedDnsCache,
 };
 
+use crate::captcha::{CaptchaConfig, CaptchaDetection};
 use crate::json::{parse_json, JsonValue};
 
 /// Maximum number of external stylesheets fetched per page.
@@ -146,6 +147,10 @@ pub struct SessionConfig {
     pub js_memory_limit_mb: usize,
     pub js_memory_max_mb: usize,
     pub js_timeout_ms: u64,
+    /// Optional persistent Netscape-format cookie jar file (loaded on start, saved after navigations).
+    pub cookie_jar_path: Option<String>,
+    /// Optional CAPTCHA solver configuration (opt-in; without it manual tokens still work).
+    pub captcha: Option<CaptchaConfig>,
 }
 
 impl Default for SessionConfig {
@@ -177,6 +182,8 @@ impl Default for SessionConfig {
             js_memory_limit_mb: DEFAULT_JS_MEM_MB,
             js_memory_max_mb: DEFAULT_JS_MEM_MAX_MB,
             js_timeout_ms: DEFAULT_JS_TIMEOUT_MS,
+            cookie_jar_path: None,
+            captcha: None,
         }
     }
 }
@@ -211,6 +218,8 @@ impl SessionConfig {
             js_memory_limit_mb: DEFAULT_JS_MEM_MB,
             js_memory_max_mb: DEFAULT_JS_MEM_MAX_MB,
             js_timeout_ms: DEFAULT_JS_TIMEOUT_MS,
+            cookie_jar_path: None,
+            captcha: None,
         }
     }
 
@@ -569,6 +578,12 @@ pub struct BrowserSession {
     current_doc_is_spa_shell: bool,
     png_raw_buf: Vec<u8>,
     png_zlib_buf: Vec<u8>,
+    cookie_jar_path: Option<String>,
+    captcha: Option<CaptchaConfig>,
+    /// Result of the most recent successful `solve_captcha` on this page.
+    pub last_captcha_result: Option<JsonValue>,
+    /// Last auto/manual CAPTCHA solve error, if any.
+    pub last_captcha_error: Option<String>,
 }
 
 impl BrowserSession {
@@ -594,8 +609,10 @@ impl BrowserSession {
         } else {
             None
         };
+        let cookie_jar_path = config.cookie_jar_path.clone();
+        let captcha = config.captcha.clone();
         let client = HttpClient::new(config.to_privacy_policy());
-        Self {
+        let mut session = Self {
             client,
             js: None,
             history: Vec::new(),
@@ -633,7 +650,96 @@ impl BrowserSession {
             current_doc_is_spa_shell: false,
             png_raw_buf: Vec::new(),
             png_zlib_buf: Vec::new(),
+            cookie_jar_path,
+            captcha,
+            last_captcha_result: None,
+            last_captcha_error: None,
+        };
+        if let Some(ref path) = session.cookie_jar_path {
+            let _ = session.client.cookies.load_file(path);
         }
+        session
+    }
+
+    /// Path of the persistent cookie jar configured for this session, if any.
+    pub fn cookie_jar_path(&self) -> Option<&str> {
+        self.cookie_jar_path.as_deref()
+    }
+
+    /// Load cookies from a Netscape-format cookie file and persist future changes to it.
+    pub fn load_cookie_jar(&mut self, path: &str) -> Result<usize, AgentError> {
+        let count = self.client.cookies.load_file(path)?;
+        self.cookie_jar_path = Some(path.to_string());
+        Ok(count)
+    }
+
+    /// Save current session cookies to a Netscape-format cookie file.
+    pub fn save_cookie_jar(&self, path: &str) -> Result<usize, AgentError> {
+        Ok(self.client.cookies.save_file(path)?)
+    }
+
+    fn persist_cookies(&self) {
+        if let Some(ref path) = self.cookie_jar_path {
+            let _ = self.client.cookies.save_file(path);
+        }
+    }
+
+    /// CAPTCHA solver configuration for this session, if configured.
+    pub fn captcha_config(&self) -> Option<&CaptchaConfig> {
+        self.captcha.as_ref()
+    }
+
+    /// Returns whether automatic CAPTCHA solving is enabled and configured with an API key.
+    pub fn auto_captcha_enabled(&self) -> bool {
+        self.captcha
+            .as_ref()
+            .map(|c| c.auto && !c.api_key.trim().is_empty())
+            .unwrap_or(false)
+    }
+
+    /// If a solver key is configured (and auto mode is on, or `force` is true), detect and
+    /// solve any CAPTCHA on the current page. Errors are recorded on `last_captcha_error`
+    /// instead of failing navigation.
+    pub fn auto_solve_captcha_if_needed(&mut self, force: bool) {
+        if self.last_captcha_result.is_some() || self.last_captcha_error.is_some() {
+            return;
+        }
+        let available = self
+            .captcha
+            .as_ref()
+            .map(|c| !c.api_key.trim().is_empty() && (c.auto || force))
+            .unwrap_or(false);
+        if !available || self.detect_captcha().is_none() {
+            return;
+        }
+        match self.solve_captcha(None, None, None) {
+            Ok(_) => {
+                self.last_captcha_error = None;
+            }
+            Err(e) => {
+                self.last_captcha_result = None;
+                self.last_captcha_error = Some(e.to_string());
+            }
+        }
+    }
+
+    /// Detect a CAPTCHA widget or anti-bot challenge on the current page.
+    pub fn detect_captcha(&self) -> Option<CaptchaDetection> {
+        crate::captcha::detect_in_session(self)
+    }
+
+    /// Solve the current page's CAPTCHA via the configured provider, or inject a manually
+    /// supplied `token`. Injects the token into the page and returns solve details as JSON.
+    pub fn solve_captcha(
+        &mut self,
+        kind_hint: Option<&str>,
+        sitekey_hint: Option<&str>,
+        token_override: Option<&str>,
+    ) -> Result<JsonValue, AgentError> {
+        let result = crate::captcha::solve_in_session(self, kind_hint, sitekey_hint, token_override)?;
+        self.last_captcha_result = Some(result.clone());
+        self.last_captcha_error = None;
+        Ok(result)
     }
 
     /// Lazily construct the QuickJS-ng runtime on first script execution or `eval_js()`.
@@ -1159,6 +1265,7 @@ impl BrowserSession {
         if let Some(js) = self.js.as_mut() {
             js.clear_storage();
         }
+        self.persist_cookies();
     }
 
     /// Evaluate a JavaScript expression/script in the current page realm (requires `enable_js`).
@@ -1479,6 +1586,16 @@ impl BrowserSession {
                 stats.js_memory_limit_mb
             ));
         }
+        if self.last_captcha_result.is_some() {
+            warnings.push("captcha_solved".to_string());
+        } else if self.last_captcha_error.is_some() {
+            warnings.push("captcha_solve_failed".to_string());
+        } else if self.detect_captcha().is_some() {
+            warnings.push("captcha_detected".to_string());
+            if self.auto_captcha_enabled() {
+                warnings.push("captcha_auto_solve_not_attempted".to_string());
+            }
+        }
         let rendered = has_text && stats.element_count > 0;
         (rendered, warnings, stats.js_last_error)
     }
@@ -1638,6 +1755,8 @@ impl BrowserSession {
         resp: Response,
         push_history: bool,
     ) -> Result<&PageSnapshot, AgentError> {
+        self.last_captcha_result = None;
+        self.last_captcha_error = None;
         let html = decode_response_html(&resp);
         let doc = parse_html(&html);
         let base_url = doc
@@ -1706,6 +1825,8 @@ impl BrowserSession {
             compiled_sheets,
             css_skipped_count,
         );
+        self.persist_cookies();
+        self.auto_solve_captcha_if_needed(false);
         self.snapshot.as_ref().ok_or(AgentError::NoDocument)
     }
 

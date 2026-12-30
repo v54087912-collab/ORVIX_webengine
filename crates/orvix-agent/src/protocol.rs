@@ -122,6 +122,11 @@ pub fn handle_request(session: &mut BrowserSession, req: &JsonValue) -> JsonValu
                             wait_for_text,
                             wait_timeout_ms,
                         );
+                        let auto_captcha = params.get_bool("auto_captcha") == Some(true)
+                            || session.auto_captcha_enabled();
+                        if auto_captcha {
+                            session.auto_solve_captcha_if_needed(true);
+                        }
                         let (url_s, title, elem_count) = match session.snapshot.as_ref() {
                             Some(snap) => (
                                 snap.url.clone(),
@@ -178,6 +183,32 @@ pub fn handle_request(session: &mut BrowserSession, req: &JsonValue) -> JsonValu
                                 ),
                             ),
                         ];
+                        let captcha_detected = session.detect_captcha();
+                        fields.push((
+                            "captcha_detected",
+                            JsonValue::Bool(captcha_detected.is_some()),
+                        ));
+                        fields.push((
+                            "captcha",
+                            captcha_detected
+                                .map(|d| d.to_json())
+                                .unwrap_or(JsonValue::Null),
+                        ));
+                        fields.push((
+                            "captcha_result",
+                            session
+                                .last_captcha_result
+                                .clone()
+                                .unwrap_or(JsonValue::Null),
+                        ));
+                        fields.push((
+                            "captcha_error",
+                            session
+                                .last_captcha_error
+                                .as_deref()
+                                .map(JsonValue::string)
+                                .unwrap_or(JsonValue::Null),
+                        ));
                         if !rendered {
                             fields.push(("fallback_data", session.structured_data_json()));
                         }
@@ -432,6 +463,14 @@ pub fn handle_request(session: &mut BrowserSession, req: &JsonValue) -> JsonValu
                 JsonValue::Bool(true),
             )]))
         }
+        "solve_captcha" => {
+            let kind = params.get_str("kind");
+            let sitekey = params.get_str("sitekey");
+            let token = params
+                .get_str("token")
+                .or_else(|| params.get_str("response"));
+            session.solve_captcha(kind, sitekey, token)
+        }
         "block_domain" => match params.get_str("domain") {
             Some(domain) if !domain.trim().is_empty() => {
                 session.add_blocked_domain(domain.trim());
@@ -501,6 +540,7 @@ pub fn handle_request(session: &mut BrowserSession, req: &JsonValue) -> JsonValu
                     "console",
                     "wait_timers",
                     "cookies_clear",
+                    "solve_captcha",
                     "block_domain",
                     "search",
                     "help",

@@ -16,7 +16,10 @@ pub use error::{NetError, Result};
 pub use privacy::{
     is_tracking_param, PrivacyPolicy, PrivacyStats, BUILTIN_TRACKER_DOMAINS, TRACKING_QUERY_PARAMS,
 };
-pub use profile::{RuntimeProfile, COMPAT_USER_AGENT, PRIVACY_USER_AGENT};
+pub use profile::{
+    RuntimeProfile, COMPAT_ACCEPT, COMPAT_ACCEPT_LANGUAGE, COMPAT_SEC_CH_UA,
+    COMPAT_SEC_CH_UA_PLATFORM, COMPAT_USER_AGENT, PRIVACY_USER_AGENT,
+};
 pub use url::{encode_form, percent_decode, percent_decode_bytes, percent_encode, same_site, Url};
 
 #[cfg(test)]
