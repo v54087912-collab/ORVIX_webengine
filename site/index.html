@@ -3,29 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ORVIX — 3.3 MiB AI-Native Web Engine &amp; Headless Rust Browser</title>
-  <meta name="description" content="ORVIX is a minimal, zero-dependency Rust web browser and high-speed AI scraping engine. 3.32 MiB binary, 5.6 MiB RSS, built-in zero-key web search, sandboxed QuickJS-ng, and 20-tool MCP server.">
+  <title>ORVIX – Minimal AI Web Browser &amp; Scraper in Rust | 3.3 MiB</title>
+  <meta name="description" content="ORVIX is a privacy-first AI-native browser in Rust: clean Markdown extraction, zero-key web search, QuickJS-ng, and a 20-tool MCP server in a 3.3 MiB binary.">
   <meta name="author" content="ORVIX">
-  <meta name="keywords" content="ORVIX, ORVIX web engine, ORVIX browser, ORVIX MCP, Rust headless browser, AI web scraper, QuickJS browser, MCP server browser">
-  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="keywords" content="ORVIX, ORVIX web engine, ORVIX browser, ORVIX MCP, Rust headless browser, AI web scraper, headless browser for LLM, web scraping for RAG, MCP web search">
+  <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://orvixweb.pages.dev/">
   <meta name="theme-color" content="#050507">
   <meta property="og:site_name" content="ORVIX">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://orvixweb.pages.dev/">
-  <meta property="og:title" content="ORVIX — 3.3 MiB AI-Native Web Engine &amp; Rust Browser">
-  <meta property="og:description" content="Pure Rust web browser &amp; headless AI scraper (3.32 MiB, 5.6 MiB RSS) with zero-key web search, QuickJS-ng, and a 20-tool MCP server. Linux, Windows, and Android.">
+  <meta property="og:title" content="ORVIX – Minimal AI Web Browser &amp; Scraper in Rust | 3.3 MiB">
+  <meta property="og:description" content="ORVIX is a privacy-first AI-native browser in Rust: clean Markdown extraction, zero-key web search, QuickJS-ng, and a 20-tool MCP server in a 3.3 MiB binary.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="ORVIX — 3.3 MiB AI-Native Web Engine">
+  <meta property="og:image:alt" content="ORVIX – Minimal AI Web Browser and Scraper in Rust">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ORVIX — 3.3 MiB AI-Native Web Engine &amp; Rust Browser">
-  <meta name="twitter:description" content="3.32 MiB binary, 5.6 MiB RSS, built-in zero-key web search, sandboxed QuickJS-ng, and 20-tool MCP server.">
+  <meta name="twitter:title" content="ORVIX – Minimal AI Web Browser &amp; Scraper in Rust | 3.3 MiB">
+  <meta name="twitter:description" content="Privacy-first AI-native browser in Rust with clean Markdown extraction, zero-key web search, and a 20-tool MCP server.">
   <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
-  <meta name="twitter:image:alt" content="ORVIX — 3.3 MiB AI-Native Web Engine">
+  <meta name="twitter:image:alt" content="ORVIX – Minimal AI Web Browser and Scraper in Rust">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
@@ -53,9 +53,14 @@
         "downloadUrl": "https://orvixweb.pages.dev/#downloads",
         "image": "https://orvixweb.pages.dev/assets/og-preview.png",
         "softwareVersion": "1.3.0",
-        "applicationCategory": "DeveloperApplication",
+        "applicationCategory": "BrowserApplication",
         "operatingSystem": "Linux, Windows, Android",
-        "keywords": "ORVIX, Rust headless browser, AI scraping engine, MCP server, QuickJS-ng, zero-dependency browser",
+        "author": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        },
+        "keywords": "ORVIX, AI browser, headless browser for LLM, web scraping for RAG, MCP web search, Rust headless browser, QuickJS-ng",
         "description": "Minimal, privacy-first, AI-native web browser and headless scraping engine written in pure Rust with zero crates.io dependencies.",
         "offers": {
           "@type": "Offer",
@@ -115,19 +120,22 @@
   <header class="site-nav">
     <div class="container nav-inner">
       <a class="brand" href="./">
-        <img src="./assets/icon-192.png" alt="ORVIX" width="28" height="28">
+        <picture>
+          <source srcset="./assets/icon-64.webp" type="image/webp">
+          <img src="./assets/icon-192.png" alt="ORVIX brand mark" width="28" height="28">
+        </picture>
         <span>ORVIX</span>
       </a>
       <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
       <nav class="nav-links" aria-label="Primary navigation">
-        <a href="#commands">CLI</a>
-        <a href="#features">Features</a>
-        <a href="#compare">Compare</a>
+        <a href="./install/">Install</a>
+        <a href="./ai-scraping/">AI Scraping</a>
+        <a href="./web-search/">Search</a>
+        <a href="./mcp-server/">MCP</a>
+        <a href="./rag-pipeline/">RAG</a>
         <a href="#downloads">Downloads</a>
-        <a href="#faq">FAQ</a>
-        <a href="./llms.txt">llms.txt</a>
         <a class="nav-cta" href="./docs/">Docs</a>
       </nav>
     </div>
@@ -137,7 +145,10 @@
     <section class="hero">
       <div class="container">
         <div class="hero-logo-wrap">
-          <img class="hero-logo" src="./assets/logo.png" alt="ORVIX Logo" width="128" height="128" fetchpriority="high">
+          <picture>
+            <source srcset="./assets/logo.webp" type="image/webp">
+            <img class="hero-logo" src="./assets/logo.png" alt="ORVIX minimal AI web browser logo" width="128" height="128" fetchpriority="high">
+          </picture>
         </div>
         <div class="pill"><span class="pill-dot"></span>v1.3.0 &middot; Pure Rust &middot; 0 crates.io deps</div>
         <h1><span class="grad">ORVIX</span> — The 3.3 MiB web engine built for AI &amp; speed.</h1>
@@ -167,9 +178,9 @@
     <section id="commands">
       <div class="container">
         <div class="section-head reveal">
-          <span class="section-eyebrow">Command Line</span>
-          <h2>One-line scraping. Zero bloat.</h2>
-          <p>Short AI-ready subcommands with zero-CSS fast mode, boilerplate removal, and flat-RAM JSONL streaming.</p>
+          <span class="section-eyebrow">AI Scraping</span>
+          <h2>AI scraping &amp; clean Markdown extraction.</h2>
+          <p>One-line subcommands with zero-CSS fast mode, boilerplate removal, and flat-RAM JSONL streaming for LLMs and RAG pipelines. <a href="./ai-scraping/">Full AI scraping guide &rarr;</a></p>
         </div>
 
         <div class="terminal reveal">
@@ -225,7 +236,7 @@ cat urls.txt | <span class="kw">orvix</span> <span class="fl">--profile</span> a
           </div>
           <div class="tab-panel" data-panel="mcp">
             <button class="copy-btn">Copy</button>
-            <pre><span class="cm"># Register with Claude Code (19 native browser/search/DOM/JS tools)</span>
+            <pre><span class="cm"># Register with Claude Code (20 native browser/search/DOM/JS tools)</span>
 claude mcp add orvix -- /absolute/path/to/orvix mcp
 
 <span class="cm"># Strict privacy mode (JS off, HTTPS-only, tracker blocking on)</span>
@@ -367,31 +378,118 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
       </div>
     </section>
 
+    <section id="search">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-eyebrow">Zero-Key Search</span>
+          <h2>Free web search for AI agents.</h2>
+          <p>Query DuckDuckGo HTML out of the box or point <code>--search-url</code> at a SearXNG JSON instance — no API key required, up to 50 results via CLI or MCP.</p>
+        </div>
+        <div class="grid-3 reveal">
+          <div class="card">
+            <span class="tag">CLI</span>
+            <h3>Zero-Key Search</h3>
+            <p>Run <code>orvix search "rust web engine" --limit 15</code> to return structured JSON or pass <code>--dump markdown</code> for LLM-ready context.</p>
+            <a class="card-link" href="./web-search/">Web search guide &rarr;</a>
+          </div>
+          <div class="card">
+            <span class="tag">SEARXNG</span>
+            <h3>Self-Hosted Backend</h3>
+            <p>Optionally pass <code>--search-url https://searx.example/search</code> for SearXNG JSON results when running private search infrastructure.</p>
+            <a class="card-link" href="./web-search/#searxng">Configure SearXNG &rarr;</a>
+          </div>
+          <div class="card">
+            <span class="tag">RAG</span>
+            <h3>Crawl &amp; Chunk Pipelines</h3>
+            <p>Combine search discovery with <code>orvix crawl</code>, <code>--chunk 1000</code>, and <code>--out-dir</code> to build clean Markdown knowledge bases.</p>
+            <a class="card-link" href="./rag-pipeline/">RAG pipeline guide &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="mcp">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-eyebrow">Agent Integration</span>
+          <h2>20-tool MCP server built in.</h2>
+          <p>Newline-delimited JSON-RPC 2.0 (protocol <code>2025-11-25</code>) over stdio for Claude Code, Cursor, OpenCode, and Antigravity — no external adapters needed.</p>
+        </div>
+        <div class="grid-3 reveal">
+          <div class="card">
+            <span class="tag">NAVIGATE</span>
+            <h3>Smart SPA Navigation</h3>
+            <p><code>navigate</code> supports <code>wait_for_selector</code>, <code>wait_for_text</code>, <code>wait_until</code>, memory escalation, and zero-JS <code>fallback_data</code>.</p>
+            <a class="card-link" href="./mcp-server/">MCP server setup &rarr;</a>
+          </div>
+          <div class="card">
+            <span class="tag">EXTRACT</span>
+            <h3>Data, Links &amp; Screenshots</h3>
+            <p>Use <code>extract_data</code> for metadata and RAG chunks, <code>search</code> for live queries, and <code>screenshot</code> with blank-page detection.</p>
+            <a class="card-link" href="./mcp-server/#tools">View all 20 tools &rarr;</a>
+          </div>
+          <div class="card">
+            <span class="tag">JS &amp; PRIVACY</span>
+            <h3>Sandboxed Control</h3>
+            <p>Run <code>eval</code>, <code>console</code>, <code>wait_timers</code>, <code>stats</code>, <code>cookies_clear</code>, and <code>block_domain</code> inside a fresh QuickJS-ng realm per page.</p>
+            <a class="card-link" href="./docs/#mcp">MCP reference &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-eyebrow">Security</span>
+          <h2>Privacy by design, in memory only.</h2>
+          <p>No disk cookies, no browsing history, no telemetry, and strict sandboxing built into every profile.</p>
+        </div>
+        <div class="grid-3 reveal">
+          <div class="card">
+            <span class="tag">ZERO DISK</span>
+            <h3>Ephemeral Sessions</h3>
+            <p>Cookies, local storage, and history stay strictly in RAM and disappear when the process exits. Third-party cookies are blocked in <code>privacy</code> and <code>ai</code> modes.</p>
+          </div>
+          <div class="card">
+            <span class="tag">STRICT TLS</span>
+            <h3>OpenSSL Verification</h3>
+            <p>Strict certificate, hostname, and SNI verification via OpenSSL, 8 MiB post-decompression response cap, 10-hop redirect limit, and tracking-parameter stripping.</p>
+          </div>
+          <div class="card">
+            <span class="tag">SANDBOXED JS</span>
+            <h3>Isolated QuickJS-ng</h3>
+            <p>Vendored core with zero filesystem or process access, 64 MiB soft heap cap (auto-escalating up to 256 MiB / 128 MiB Android), 8 s timeout, and same-origin module guard.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="downloads">
       <div class="container">
         <div class="section-head reveal">
           <span class="section-eyebrow">Prebuilt Releases</span>
-          <h2>Ready for Linux, Windows &amp; Android.</h2>
-          <p>Every release is built and verified across Linux, Windows, and Android before publishing.</p>
+          <h2>Install on Linux, Windows &amp; Android.</h2>
+          <p>Every release is built and verified across Linux, Windows, and Android before publishing. <a href="./install/">View the full install guide &rarr;</a></p>
         </div>
         <div class="grid-3 reveal">
           <div class="card">
             <span class="tag">LINUX x86_64</span>
             <h3>Default &amp; Visual Builds</h3>
             <p>3.32 / 3.35 MiB stripped release binary. Passes 444/444 pre-build + 36/36 post-build deep tests with zero compiler warnings on Ubuntu 24.04.</p>
-            <a class="card-link" href="./docs/#install-linux">Install guide &rarr;</a>
+            <a class="card-link" href="./install/#linux">Install guide &rarr;</a>
           </div>
           <div class="card">
             <span class="tag">WINDOWS x86_64</span>
             <h3>Standalone Single EXE</h3>
             <p>9.26 MiB static <code>orvix.exe</code> — OpenSSL, zlib &amp; brotli statically linked. Zero extra DLLs, zero MSYS2 required. Passes 18/18 native Windows deep tests (1,035 p/s).</p>
-            <a class="card-link" href="./docs/#install-windows">Install guide &rarr;</a>
+            <a class="card-link" href="./install/#windows">Install guide &rarr;</a>
           </div>
           <div class="card">
             <span class="tag">ANDROID ARM64</span>
             <h3>Native Termux / ADB Binary</h3>
             <p>7.19 MiB <code>ELF64 AArch64 PIE</code> stripped binary with slim static OpenSSL 3.4, zlib, brotli, and QuickJS-ng for Android devices.</p>
-            <a class="card-link" href="./docs/#install-android">Install guide &rarr;</a>
+            <a class="card-link" href="./install/#android">Install guide &rarr;</a>
           </div>
         </div>
       </div>
@@ -450,13 +548,20 @@ claude mcp add orvix -- /absolute/path/to/orvix mcp
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <img src="./assets/icon-192.png" alt="ORVIX" width="22" height="22">
+        <picture>
+          <source srcset="./assets/icon-64.webp" type="image/webp">
+          <img src="./assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
+        </picture>
         <span>ORVIX &middot; All Rights Reserved</span>
       </div>
       <div class="footer-links">
         <a href="./docs/">Docs</a>
+        <a href="./install/">Install</a>
+        <a href="./ai-scraping/">AI Scraping</a>
+        <a href="./mcp-server/">MCP Server</a>
+        <a href="./web-search/">Web Search</a>
+        <a href="./rag-pipeline/">RAG Pipeline</a>
         <a href="./llms.txt">llms.txt</a>
-        <a href="./llms-full.txt">llms-full.txt</a>
         <a href="./sitemap.xml">sitemap.xml</a>
         <a href="./robots.txt">robots.txt</a>
       </div>

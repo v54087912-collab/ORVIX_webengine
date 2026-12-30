@@ -1,6 +1,16 @@
 /index.html / 301
 /docs /docs/ 301
 /docs/index.html /docs/ 301
+/install /install/ 301
+/install/index.html /install/ 301
+/ai-scraping /ai-scraping/ 301
+/ai-scraping/index.html /ai-scraping/ 301
+/mcp-server /mcp-server/ 301
+/mcp-server/index.html /mcp-server/ 301
+/web-search /web-search/ 301
+/web-search/index.html /web-search/ 301
+/rag-pipeline /rag-pipeline/ 301
+/rag-pipeline/index.html /rag-pipeline/ 301
 /llms /llms.txt 301
 /llms-full /llms-full.txt 301
 /faq /#faq 302

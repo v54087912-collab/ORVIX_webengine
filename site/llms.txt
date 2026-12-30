@@ -9,6 +9,11 @@
 
 ## Links
 - [Documentation](/docs/)
+- [Install Guide (Linux, Windows, Android)](/install/)
+- [AI Scraping to Markdown](/ai-scraping/)
+- [MCP Server (20 Tools)](/mcp-server/)
+- [Free Zero-Key Web Search](/web-search/)
+- [RAG Knowledge Base Pipeline](/rag-pipeline/)
 - [Full AI Reference (llms-full.txt)](/llms-full.txt)
 - [Sitemap](/sitemap.xml)
 

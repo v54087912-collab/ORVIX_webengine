@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Build a RAG Knowledge Base from Websites with ORVIX</title>
+  <meta name="description" content="Build a RAG knowledge base from docs and sitemaps using ORVIX parallel BFS crawl, --stdin JSONL streaming, --chunk splits, and .md export.">
+  <meta name="author" content="ORVIX">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://orvixweb.pages.dev/rag-pipeline/">
+  <meta name="theme-color" content="#050507">
+  <meta property="og:site_name" content="ORVIX">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://orvixweb.pages.dev/rag-pipeline/">
+  <meta property="og:title" content="Build a RAG Knowledge Base from Websites with ORVIX">
+  <meta property="og:description" content="Build a RAG knowledge base from docs and sitemaps using ORVIX parallel BFS crawl, --stdin JSONL streaming, --chunk splits, and .md export.">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Build a RAG Knowledge Base from Websites with ORVIX">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Build a RAG Knowledge Base from Websites with ORVIX">
+  <meta name="twitter:description" content="Parallel BFS crawl, XML sitemap ingestion, flat-RAM JSONL streaming, heading-aware RAG chunks, and clean Markdown export.">
+  <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta name="twitter:image:alt" content="Build a RAG Knowledge Base from Websites with ORVIX">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
+  <link rel="stylesheet" href="../assets/style.css?v=4">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "Build a RAG Knowledge Base from Websites with ORVIX",
+        "description": "Build a RAG knowledge base from docs and sitemaps using ORVIX parallel BFS crawl, --stdin JSONL streaming, --chunk splits, and .md export.",
+        "url": "https://orvixweb.pages.dev/rag-pipeline/",
+        "mainEntityOfPage": "https://orvixweb.pages.dev/rag-pipeline/",
+        "isPartOf": "https://orvixweb.pages.dev/",
+        "dateModified": "2026-12-30",
+        "image": "https://orvixweb.pages.dev/assets/og-preview.png",
+        "author": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://orvixweb.pages.dev/" },
+          { "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://orvixweb.pages.dev/docs/" },
+          { "@type": "ListItem", "position": 3, "name": "RAG Pipeline", "item": "https://orvixweb.pages.dev/rag-pipeline/" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX brand mark" width="28" height="28">
+        </picture>
+        <span>ORVIX</span>
+      </a>
+      <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../">Home</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../web-search/">Search</a>
+        <a href="../mcp-server/">MCP</a>
+        <a class="active" href="./">RAG</a>
+        <a class="nav-cta" href="../docs/">Docs</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-layout">
+    <aside class="docs-sidebar">
+      <h4>On This Page</h4>
+      <a href="#bfs-crawl">Parallel BFS Crawl</a>
+      <a href="#sitemap">XML Sitemap Ingestion</a>
+      <a href="#stdin">Batch JSONL from stdin</a>
+      <a href="#quality">Chunking &amp; Noise Control</a>
+      <a href="#output">Output Layout &amp; Errors</a>
+
+      <h4>Related Guides</h4>
+      <a href="../docs/">Full Documentation</a>
+      <a href="../ai-scraping/">AI Scraping Guide</a>
+      <a href="../web-search/">Free Web Search</a>
+      <a href="../install/">Install Guide</a>
+    </aside>
+
+    <article class="docs-content">
+      <h1>Build a RAG Knowledge Base from Websites with ORVIX</h1>
+      <p>
+        Good Retrieval-Augmented Generation (RAG) depends on clean, deduplicated, properly chunked text. ORVIX turns full documentation websites, XML sitemaps, or raw URL lists into embedding-ready Markdown files and flat-RAM JSONL streams in a single binary — without running a fleet of Chromium containers.
+      </p>
+      <div class="callout">
+        New to ORVIX? Start with the <a href="../install/">Install Guide</a>. For single-page extraction options and <code>--js-auto</code> details, see the <a href="../ai-scraping/">AI Scraping Guide</a> or the full <a href="../docs/">Documentation</a>.
+      </div>
+
+      <h2 id="bfs-crawl">1. Parallel Same-Domain BFS Crawl</h2>
+      <p>
+        Use <code>orvix crawl</code> to walk a documentation site with breadth-first traversal. You can scope URLs with repeatable <code>--include</code> and <code>--exclude</code> substring filters, bound traversal with <code>--depth</code> (<code>0..=16</code>) and <code>--max-pages</code>, tune politeness with <code>--delay-ms</code> and <code>--retries</code>, and export clean Markdown files with <code>--out-dir</code>.
+      </p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>orvix crawl https://docs.example.org --depth 2 --max-pages 100 -j 4 \
+  --include /docs/ --exclude /login --retries 2 --delay-ms 50 \
+  --progress --out-dir ./docs</pre>
+      </div>
+      <p>
+        In CI benchmarks, a 100-page streaming JSONL crawl with <code>-j 4</code>, deduplication, and error isolation reaches 3,888 pages/sec on Linux and 1,035 pages/sec on Windows.
+      </p>
+
+      <h2 id="sitemap">2. Ingest XML Sitemaps &amp; Sitemap Indexes</h2>
+      <p>
+        When a site publishes a sitemap, <code>orvix sitemap</code> parses both standard XML sitemaps and sitemap indexes, then parallel-scrapes discovered URLs directly as JSONL.
+      </p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>orvix sitemap https://example.org/sitemap.xml -j 4 --max-pages 200 --progress</pre>
+      </div>
+
+      <h2 id="stdin">3. Stream Large URL Lists from <code>stdin</code></h2>
+      <p>
+        For flat-RAM ingestion of thousands of URLs, pipe a newline-delimited list into ORVIX with <code>--stdin</code>, <code>--dedup</code>, <code>--chunk</code>, and <code>--out-dir</code>. Each worker streams completed JSONL records as they finish rather than buffering the entire crawl in memory.
+      </p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>cat urls.txt | orvix --profile ai --dump jsonl --stdin --dedup -j 8 \
+  --chunk 1000 --retries 2 --progress --out-dir ./kb</pre>
+      </div>
+
+      <h2 id="quality">4. Chunking, Deduplication &amp; Quality Filters</h2>
+      <p>Keep your vector database free of stubs, duplicate navigation boilerplate, and oversized documents using these built-in flags:</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Flag</th><th>Purpose</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>--chunk &lt;N&gt;</code></td><td>Split Markdown into heading- and paragraph-aware RAG chunks (~N chars each)</td></tr>
+            <tr><td><code>--max-tokens &lt;N&gt;</code></td><td>UTF-8 safe truncation (~4 chars/token)</td></tr>
+            <tr><td><code>--min-words &lt;N&gt;</code></td><td>Skip thin stub pages below N words</td></tr>
+            <tr><td><code>--dedup-blocks</code></td><td>Strip repeated Markdown blocks appearing on 3+ crawled pages</td></tr>
+            <tr><td><code>--allow-subdomains</code></td><td>Permit <code>crawl</code> to follow subdomains of the seed host</td></tr>
+            <tr><td><code>--cache-dir &lt;dir&gt;</code></td><td>Cache responses on disk with <code>ETag</code> / <code>If-Modified-Since</code> HTTP 304 revalidation</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="output">5. Export Layout &amp; Error Isolation</h2>
+      <p>
+        When <code>--out-dir</code> is set, ORVIX writes each scraped page as a hash-suffixed <code>.md</code> file with YAML frontmatter (<code>url</code>, <code>title</code>, <code>status</code>) alongside an atomic mutex-guarded <code>index.jsonl</code> manifest. Progress metrics (<code>pages/s | ok/err | RSS</code>) print to stderr when <code>--progress</code> is enabled so stdout JSONL remains parseable.
+      </p>
+      <p>
+        Individual URL failures never abort a batch crawl. Failed URLs emit an isolated record and workers continue:
+      </p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>{ "url": "https://bad.invalid", "ok": false, "error": "network error: ...", "elapsed_ms": 1 }</pre>
+      </div>
+
+      <h2>Next Steps</h2>
+      <ul>
+        <li><a href="../ai-scraping/">Explore single-page AI scraping flags</a> including <code>--selector</code> and <code>--js-auto</code>.</li>
+        <li><a href="../web-search/">Use zero-key web search</a> to discover seed URLs before crawling.</li>
+        <li><a href="../mcp-server/">Expose ORVIX directly to AI agents</a> via the 20-tool MCP server.</li>
+        <li><a href="../docs/">Browse the complete ORVIX documentation</a>.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
+        </picture>
+        <span>ORVIX &middot; All Rights Reserved</span>
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../mcp-server/">MCP Server</a>
+        <a href="../web-search/">Web Search</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="../sitemap.xml">sitemap.xml</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js?v=4"></script>
+</body>
+</html>

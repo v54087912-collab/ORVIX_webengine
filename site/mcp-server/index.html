@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ORVIX MCP Server – 20 Tools for Claude Code &amp; Cursor</title>
+  <meta name="description" content="Connect ORVIX's 20-tool stdio MCP server to Claude Code, Cursor, OpenCode, and Antigravity for smart navigation, extraction, search, and screenshots.">
+  <meta name="author" content="ORVIX">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://orvixweb.pages.dev/mcp-server/">
+  <meta name="theme-color" content="#050507">
+  <meta property="og:site_name" content="ORVIX">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://orvixweb.pages.dev/mcp-server/">
+  <meta property="og:title" content="ORVIX MCP Server – 20 Tools for Claude Code &amp; Cursor">
+  <meta property="og:description" content="Connect ORVIX's 20-tool stdio MCP server to Claude Code, Cursor, OpenCode, and Antigravity for smart navigation, extraction, search, and screenshots.">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ORVIX 20-Tool MCP Server for Claude Code and Cursor">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ORVIX MCP Server – 20 Tools for Claude Code &amp; Cursor">
+  <meta name="twitter:description" content="Built-in JSON-RPC 2.0 MCP server with 20 browser, extraction, search, JS, and privacy tools — no external adapter required.">
+  <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta name="twitter:image:alt" content="ORVIX 20-Tool MCP Server for Claude Code and Cursor">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
+  <link rel="stylesheet" href="../assets/style.css?v=4">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "ORVIX MCP Server – 20 Tools for Claude Code & Cursor",
+        "description": "Connect ORVIX's 20-tool stdio MCP server to Claude Code, Cursor, OpenCode, and Antigravity for smart navigation, extraction, search, and screenshots.",
+        "url": "https://orvixweb.pages.dev/mcp-server/",
+        "mainEntityOfPage": "https://orvixweb.pages.dev/mcp-server/",
+        "isPartOf": "https://orvixweb.pages.dev/",
+        "dateModified": "2026-12-30",
+        "image": "https://orvixweb.pages.dev/assets/og-preview.png",
+        "author": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://orvixweb.pages.dev/" },
+          { "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://orvixweb.pages.dev/docs/" },
+          { "@type": "ListItem", "position": 3, "name": "MCP Server", "item": "https://orvixweb.pages.dev/mcp-server/" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX brand mark" width="28" height="28">
+        </picture>
+        <span>ORVIX</span>
+      </a>
+      <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../">Home</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../web-search/">Search</a>
+        <a class="active" href="./">MCP</a>
+        <a href="../rag-pipeline/">RAG</a>
+        <a class="nav-cta" href="../docs/">Docs</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-layout">
+    <aside class="docs-sidebar">
+      <h4>On This Page</h4>
+      <a href="#setup">Client Configurations</a>
+      <a href="#tools">All 20 MCP Tools</a>
+      <a href="#navigate">Smart Navigation</a>
+      <a href="#privacy-mode">Privacy &amp; JS Limits</a>
+      <a href="#troubleshooting">Troubleshooting</a>
+
+      <h4>Related Guides</h4>
+      <a href="../docs/">Full Documentation</a>
+      <a href="../web-search/">Free Web Search</a>
+      <a href="../ai-scraping/">AI Scraping Guide</a>
+      <a href="../install/">Install Guide</a>
+    </aside>
+
+    <article class="docs-content">
+      <h1>ORVIX MCP Server – 20 Tools for Claude Code &amp; Cursor</h1>
+      <p>
+        ORVIX includes a built-in Model Context Protocol (MCP) server speaking newline-delimited JSON-RPC 2.0 (protocol <code>2025-11-25</code>) over stdio. Unlike Playwright or Puppeteer wrappers that require a Node.js bridge plus a Chromium download, a single <code>orvix mcp</code> process gives AI coding agents 20 native browser, scraping, web search, JavaScript, and privacy tools in one binary.
+      </p>
+      <div class="callout">
+        Haven&apos;t installed ORVIX yet? Start with the <a href="../install/">Install Guide</a>. Need the full CLI reference? Visit the <a href="../docs/">ORVIX Documentation</a>.
+      </div>
+
+      <h2 id="setup">Client Setup Configurations</h2>
+      <p>Point your MCP client at the absolute path of the installed <code>orvix</code> binary. Because headless commands never block on startup update checks, stdio stays clean for JSON-RPC messages.</p>
+
+      <h3>Claude Code</h3>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>claude mcp add orvix -- /absolute/path/to/orvix mcp</pre>
+      </div>
+
+      <h3>Cursor &amp; Antigravity</h3>
+      <p>Add ORVIX to <code>.cursor/mcp.json</code> (Cursor) or <code>~/.gemini/config/mcp_config.json</code> (Antigravity). Passing explicit JS memory and timeout flags lets you control the sandboxed QuickJS-ng budget directly:</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>{
+  "mcpServers": {
+    "orvix": {
+      "command": "/absolute/path/to/orvix",
+      "args": ["mcp", "--js-mem", "64", "--js-mem-max", "256", "--js-timeout", "8000"]
+    }
+  }
+}</pre>
+      </div>
+
+      <h3>OpenCode</h3>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>{
+  "mcp": {
+    "orvix": {
+      "type": "local",
+      "command": ["/absolute/path/to/orvix", "mcp"],
+      "enabled": true
+    }
+  }
+}</pre>
+      </div>
+
+      <h2 id="tools">Complete List of 20 MCP Tools</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Category</th><th>Tools</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Navigation (4)</td><td><code>navigate</code>, <code>back</code>, <code>forward</code>, <code>reload</code></td></tr>
+            <tr><td>Content (4)</td><td><code>snapshot</code>, <code>extract_links</code>, <code>extract_text</code>, <code>extract_data</code></td></tr>
+            <tr><td>Search (1)</td><td><code>search</code> (DuckDuckGo HTML default, optional <code>search_url</code> SearXNG JSON, default 15 results, max 50)</td></tr>
+            <tr><td>Interaction (3)</td><td><code>click</code>, <code>fill</code>, <code>submit</code></td></tr>
+            <tr><td>Rendering (2)</td><td><code>set_viewport</code>, <code>screenshot</code> (with blank-page <code>is_blank</code> detection)</td></tr>
+            <tr><td>JavaScript (3)</td><td><code>eval</code> (accepts <code>code</code> or <code>expression</code>), <code>console</code>, <code>wait_timers</code></td></tr>
+            <tr><td>Privacy &amp; Diagnostics (3)</td><td><code>stats</code>, <code>cookies_clear</code>, <code>block_domain</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Use <code>extract_data</code> whenever your agent needs structured metadata (description, canonical, OpenGraph, JSON-LD, embedded JSON), clean Markdown, links, warnings, and optional RAG chunks in a single call.
+      </p>
+
+      <h2 id="navigate">Smart <code>navigate</code> with SPA Wait &amp; Diagnostics</h2>
+      <p>
+        The <code>navigate</code> tool supports <code>wait_for_selector</code>, <code>wait_for_text</code>, <code>wait_until</code> (<code>load</code>, <code>timers_idle</code>, or <code>content_ready</code>), <code>wait_timeout_ms</code>, and per-call overrides for <code>js_mem_mb</code>, <code>js_mem_max_mb</code>, and <code>js_timeout_ms</code>. It returns clear telemetry describing whether the page rendered cleanly:
+      </p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>{
+  "status": 200,
+  "rendered": true,
+  "wait_satisfied": true,
+  "waited_ms": 138,
+  "js_error": null,
+  "warnings": [],
+  "js_memory_limit_mb": 64,
+  "js_memory_escalated": false,
+  "title": "Onboarding - Welcome to TG Drive"
+}</pre>
+      </div>
+      <p>If a JavaScript application fails to render, <code>navigate</code> sets <code>"rendered": false</code>, populates <code>js_error</code> and <code>warnings</code>, and attaches zero-JS <code>fallback_data</code> (meta, OpenGraph, JSON-LD, and links) so your agent still gets usable context.</p>
+
+      <h2 id="privacy-mode">Strict Privacy Mode &amp; Sandboxed JS</h2>
+      <p>By default <code>orvix mcp</code> runs in <code>compat</code> profile (CSS and QuickJS-ng enabled). For untrusted URLs or zero-JS research sessions, pass <code>--profile privacy</code> to disable JavaScript, enforce HTTPS-only connections, and enable tracker blocking:</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>orvix mcp --profile privacy</pre>
+      </div>
+      <p>Cookies, local storage, and session history always remain strictly in memory and vanish when the MCP server exits.</p>
+
+      <h2 id="troubleshooting">Common MCP Troubleshooting</h2>
+      <ul>
+        <li><strong><code>eval requires 'code' or 'expression'</code>:</strong> Pass either <code>{"code": "..."}</code> or <code>{"expression": "..."}</code> to the <code>eval</code> tool.</li>
+        <li><strong>Old behavior after <code>orvix update</code>:</strong> Restart Claude Code, Cursor, or OpenCode so running <code>orvix mcp</code> processes load the updated binary.</li>
+        <li><strong><code>blocked cross-origin module import</code>:</strong> ORVIX intentionally enforces a same-origin ES module guard. HTML and text still extract normally.</li>
+      </ul>
+
+      <h2>Next Steps</h2>
+      <ul>
+        <li><a href="../web-search/">Learn how the <code>search</code> MCP tool works</a> with DuckDuckGo HTML and SearXNG JSON.</li>
+        <li><a href="../ai-scraping/">Scrape pages directly from the CLI</a> with zero-CSS AI mode.</li>
+        <li><a href="../rag-pipeline/">Build a RAG knowledge base</a> from documentation sites and sitemaps.</li>
+        <li><a href="../docs/">Return to the complete ORVIX documentation</a>.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
+        </picture>
+        <span>ORVIX &middot; All Rights Reserved</span>
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../web-search/">Web Search</a>
+        <a href="../rag-pipeline/">RAG Pipeline</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="../sitemap.xml">sitemap.xml</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js?v=4"></script>
+</body>
+</html>

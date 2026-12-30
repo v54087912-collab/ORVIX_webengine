@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scrape Websites to Markdown for AI with ORVIX</title>
+  <meta name="description" content="Extract clean Markdown, JSON-LD, OpenGraph, and __NEXT_DATA__ for LLMs with ORVIX zero-CSS AI mode, CSS selectors, token budgets, and QuickJS-ng.">
+  <meta name="author" content="ORVIX">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://orvixweb.pages.dev/ai-scraping/">
+  <meta name="theme-color" content="#050507">
+  <meta property="og:site_name" content="ORVIX">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://orvixweb.pages.dev/ai-scraping/">
+  <meta property="og:title" content="Scrape Websites to Markdown for AI with ORVIX">
+  <meta property="og:description" content="Extract clean Markdown, JSON-LD, OpenGraph, and __NEXT_DATA__ for LLMs with ORVIX zero-CSS AI mode, CSS selectors, token budgets, and QuickJS-ng.">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Scrape Websites to Markdown for AI with ORVIX">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Scrape Websites to Markdown for AI with ORVIX">
+  <meta name="twitter:description" content="Zero-CSS AI mode, clean Markdown extraction, JSON-LD metadata, token budgets, and adaptive QuickJS-ng SPA hydration.">
+  <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta name="twitter:image:alt" content="Scrape Websites to Markdown for AI with ORVIX">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
+  <link rel="stylesheet" href="../assets/style.css?v=4">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "Scrape Websites to Markdown for AI with ORVIX",
+        "description": "Extract clean Markdown, JSON-LD, OpenGraph, and __NEXT_DATA__ for LLMs with ORVIX zero-CSS AI mode, CSS selectors, token budgets, and QuickJS-ng.",
+        "url": "https://orvixweb.pages.dev/ai-scraping/",
+        "mainEntityOfPage": "https://orvixweb.pages.dev/ai-scraping/",
+        "isPartOf": "https://orvixweb.pages.dev/",
+        "dateModified": "2026-12-30",
+        "image": "https://orvixweb.pages.dev/assets/og-preview.png",
+        "author": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://orvixweb.pages.dev/" },
+          { "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://orvixweb.pages.dev/docs/" },
+          { "@type": "ListItem", "position": 3, "name": "AI Scraping", "item": "https://orvixweb.pages.dev/ai-scraping/" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX brand mark" width="28" height="28">
+        </picture>
+        <span>ORVIX</span>
+      </a>
+      <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../">Home</a>
+        <a href="../install/">Install</a>
+        <a class="active" href="./">AI Scraping</a>
+        <a href="../web-search/">Search</a>
+        <a href="../mcp-server/">MCP</a>
+        <a href="../rag-pipeline/">RAG</a>
+        <a class="nav-cta" href="../docs/">Docs</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-layout">
+    <aside class="docs-sidebar">
+      <h4>On This Page</h4>
+      <a href="#ai-mode">Zero-CSS AI Mode</a>
+      <a href="#markdown">Clean Markdown</a>
+      <a href="#structured">Structured JSON Data</a>
+      <a href="#spa-js">Adaptive SPA JS</a>
+      <a href="#warm-api">Warm HTTP API &amp; Cache</a>
+      <a href="#profiles">Runtime Profiles</a>
+
+      <h4>Related Guides</h4>
+      <a href="../docs/">Full Documentation</a>
+      <a href="../rag-pipeline/">RAG Pipeline Guide</a>
+      <a href="../web-search/">Free Web Search</a>
+      <a href="../mcp-server/">MCP Server Setup</a>
+    </aside>
+
+    <article class="docs-content">
+      <h1>Scrape Websites to Markdown for AI with ORVIX</h1>
+      <p>
+        LLMs work best with clean, token-efficient Markdown rather than raw HTML stuffed with navigation bars, footers, tracking scripts, and megabytes of CSS. ORVIX is built specifically as a lightweight headless browser for LLM ingestion: its short scraping commands automatically enable <code>--profile ai</code> so every page is extracted with minimal memory and zero unnecessary layout overhead.
+      </p>
+      <div class="callout">
+        Need installation commands first? See the <a href="../install/">ORVIX Install Guide</a>. For multi-page crawling and chunk exports, read the <a href="../rag-pipeline/">RAG Pipeline Guide</a> or browse the full <a href="../docs/">Documentation</a>.
+      </div>
+
+      <h2 id="ai-mode">Why Zero-CSS AI Mode Matters</h2>
+      <p>
+        Short commands including <code>get</code>, <code>data</code>, <code>crawl</code>, and <code>sitemap</code> run in <code>--profile ai</code> (alias <code>scrape</code>) by default. In this mode ORVIX skips external stylesheet fetching and full CSS cascade while still honoring inline <code>display: none</code> rules. Trackers and ad domains are blocked, boilerplate elements (<code>&lt;nav&gt;</code>, <code>&lt;footer&gt;</code>, <code>&lt;aside&gt;</code>, <code>aria-hidden="true"</code>, and navigation roles) are stripped, and single-pass <code>MarkdownOnly</code> extraction avoids allocating duplicate text buffers.
+      </p>
+      <p>
+        On Linux, AI mode starts around 5.6 MiB RSS (default build) or 6.4 MiB RSS (visual build). Even when you explicitly pass <code>--css</code>, copy-on-write <code>Arc</code> custom properties keep Wikipedia at 29.3 MiB and GitHub at 36.3 MiB.
+      </p>
+
+      <h2 id="markdown">Extract Clean Markdown with Selectors &amp; Token Budgets</h2>
+      <p>Use <code>orvix get</code> to print clean main-content Markdown directly to stdout, or pair it with the DOM-only <code>--selector</code> fast path and UTF-8 safe <code>--max-tokens</code> (~4 characters per token) so results fit cleanly inside an LLM context window.</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre># Clean main-content Markdown (nav/footer/aside stripped, zero CSS cascade)
+orvix get https://example.org
+
+# DOM-only fast path with CSS selector &amp; token budget
+orvix get https://example.org --selector "main article" --max-tokens 1500</pre>
+      </div>
+      <p>Pass <code>--full</code> if you want to keep navigation and footer sections instead of stripping boilerplate.</p>
+
+      <h2 id="structured">Zero-JS Structured Data Extraction</h2>
+      <p>Many modern sites embed rich metadata directly inside HTML before JavaScript ever executes. <code>orvix data</code> parses <code>meta</code> tags, OpenGraph fields, canonical URLs, <code>application/ld+json</code> blocks, <code>__NEXT_DATA__</code>, and <code>__INITIAL_STATE__</code> alongside Markdown and optional heading-aware RAG chunks — without booting a JavaScript engine.</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre># Zero-JS structured JSON + heading-aware RAG chunks
+orvix data https://en.wikipedia.org/wiki/Rust_(programming_language) --chunk 1200</pre>
+      </div>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>{
+  "url": "https://example.org/",
+  "ok": true,
+  "status": 200,
+  "title": "Example Domain",
+  "spa_shell": false,
+  "js_used": false,
+  "markdown": "# Example Domain\n\n...",
+  "links_count": 1,
+  "meta": {
+    "description": "...",
+    "canonical": "...",
+    "og": { "og:title": "..." },
+    "json_ld": [ { "@type": "Article" } ],
+    "embedded_json": { "__NEXT_DATA__": {} }
+  },
+  "chunks": ["..."],
+  "elapsed_ms": 12,
+  "rss_kb": 6120
+}</pre>
+      </div>
+
+      <h2 id="spa-js">Handle JavaScript SPAs with <code>--js-auto</code></h2>
+      <p>When a page returns an empty client-rendered shell such as <code>&lt;div id="__next"&gt;</code> or <code>&lt;div id="root"&gt;</code> with minimal static text, pass <code>--js-auto</code>. ORVIX always attempts zero-JS HTML parsing first and only boots its sandboxed QuickJS-ng runtime when it detects an SPA shell.</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre># Adaptive JS: zero-JS first, boots QuickJS-ng only if SPA shell detected
+orvix data https://example.org --js-auto</pre>
+      </div>
+      <p>QuickJS-ng runs with a 64 MiB soft heap cap that auto-escalates on OOM up to 256 MiB (128 MiB on Android) and an 8 s default timeout, with zero filesystem or process access. It has been live-verified on Next.js (<code>react.dev</code>) and React 19 / Tailwind v4 (<code>tgdriveo.pages.dev</code>). You can force JS on with <code>--js</code> or turn it off with <code>--no-js</code>.</p>
+
+      <h2 id="warm-api">Warm HTTP API &amp; Conditional Disk Cache</h2>
+      <p>For low-latency application backends calling ORVIX repeatedly from Python or Node.js, launch the loopback-only HTTP control server. In CI measurements, warm <code>POST /scrape</code> completes in 19.0 ms wall time (17 ms inner) on <code>example.com</code> by reusing keep-alive DNS/TLS pools.</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre># Start warm REST server with optional Bearer token
+orvix --serve 127.0.0.1:8765</pre>
+      </div>
+      <p>Pair CLI scrapes with <code>--cache-dir &lt;dir&gt;</code> and <code>--cache-ttl &lt;secs&gt;</code> (default <code>3600</code>) to save repeat fetches. ORVIX stores <code>ETag</code> and <code>Last-Modified</code> values in a sidecar <code>.cache.meta</code> file and sends conditional <code>If-None-Match</code> / <code>If-Modified-Since</code> requests on expiry, returning cached data with 0 body bytes on <code>HTTP 304</code>.</p>
+
+      <h2 id="profiles">Choosing a Runtime Profile</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Profile</th><th>CSS</th><th>JS</th><th>Blockers</th><th>Best For</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>ai</code> (<code>scrape</code>)</td><td>External OFF, cascade skipped</td><td>OFF (use <code>--js-auto</code>)</td><td>ON</td><td>Fastest, lowest-RAM AI scraping &amp; RAG</td></tr>
+            <tr><td><code>compat</code></td><td>ON</td><td>ON (QuickJS-ng)</td><td>OFF</td><td>Interactive browsing, MCP, screenshots</td></tr>
+            <tr><td><code>privacy</code></td><td>ON</td><td>OFF</td><td>ON + HTTPS-only</td><td>Strict privacy-first browsing</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Explicit flags such as <code>--js</code>, <code>--js-auto</code>, <code>--no-js</code>, <code>--css</code>, <code>--no-css</code>, <code>--full</code>, and <code>--only-main</code> always override the selected profile defaults.</p>
+
+      <h2>Next Steps</h2>
+      <ul>
+        <li><a href="../rag-pipeline/">Build a RAG knowledge base</a> from full documentation sites and XML sitemaps.</li>
+        <li><a href="../mcp-server/">Expose ORVIX as a 20-tool MCP server</a> inside Claude Code or Cursor.</li>
+        <li><a href="../web-search/">Discover URLs with free zero-key web search</a> before scraping them.</li>
+        <li><a href="../docs/">Review the full ORVIX CLI flags reference</a>.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
+        </picture>
+        <span>ORVIX &middot; All Rights Reserved</span>
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="../install/">Install</a>
+        <a href="../mcp-server/">MCP Server</a>
+        <a href="../web-search/">Web Search</a>
+        <a href="../rag-pipeline/">RAG Pipeline</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="../sitemap.xml">sitemap.xml</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js?v=4"></script>
+</body>
+</html>

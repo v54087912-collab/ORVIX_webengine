@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ORVIX Install Guide – Linux, Windows, Android</title>
+  <meta name="description" content="Install ORVIX in one command on Linux, Windows (standalone EXE), and Android Termux with SHA-256 verification, self-update, and rollback.">
+  <meta name="author" content="ORVIX">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://orvixweb.pages.dev/install/">
+  <meta name="theme-color" content="#050507">
+  <meta property="og:site_name" content="ORVIX">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://orvixweb.pages.dev/install/">
+  <meta property="og:title" content="ORVIX Install Guide – Linux, Windows, Android">
+  <meta property="og:description" content="Install ORVIX in one command on Linux, Windows (standalone EXE), and Android Termux with SHA-256 verification, self-update, and rollback.">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ORVIX Install Guide for Linux, Windows, and Android">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ORVIX Install Guide – Linux, Windows, Android">
+  <meta name="twitter:description" content="One-line install for Linux x86_64, Windows standalone EXE, and Android Termux with SHA-256 verification and rollback.">
+  <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta name="twitter:image:alt" content="ORVIX Install Guide for Linux, Windows, and Android">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
+  <link rel="stylesheet" href="../assets/style.css?v=4">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "ORVIX Install Guide – Linux, Windows, Android",
+        "description": "Install ORVIX in one command on Linux, Windows (standalone EXE), and Android Termux with SHA-256 verification, self-update, and rollback.",
+        "url": "https://orvixweb.pages.dev/install/",
+        "mainEntityOfPage": "https://orvixweb.pages.dev/install/",
+        "isPartOf": "https://orvixweb.pages.dev/",
+        "dateModified": "2026-12-30",
+        "image": "https://orvixweb.pages.dev/assets/og-preview.png",
+        "author": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://orvixweb.pages.dev/" },
+          { "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://orvixweb.pages.dev/docs/" },
+          { "@type": "ListItem", "position": 3, "name": "Install Guide", "item": "https://orvixweb.pages.dev/install/" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX brand mark" width="28" height="28">
+        </picture>
+        <span>ORVIX</span>
+      </a>
+      <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../">Home</a>
+        <a class="active" href="./">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../web-search/">Search</a>
+        <a href="../mcp-server/">MCP</a>
+        <a href="../rag-pipeline/">RAG</a>
+        <a class="nav-cta" href="../docs/">Docs</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-layout">
+    <aside class="docs-sidebar">
+      <h4>On This Page</h4>
+      <a href="#platforms">Platform Builds</a>
+      <a href="#linux">Linux (x86_64)</a>
+      <a href="#windows">Windows (x86_64)</a>
+      <a href="#android">Android (ARM64)</a>
+      <a href="#verify">SHA-256 Verification</a>
+      <a href="#updates">Auto-Update &amp; Rollback</a>
+      <a href="#doctor">Health Check</a>
+
+      <h4>Related Guides</h4>
+      <a href="../docs/">Full Documentation</a>
+      <a href="../ai-scraping/">AI Scraping Guide</a>
+      <a href="../mcp-server/">MCP Server Setup</a>
+      <a href="../web-search/">Free Web Search</a>
+    </aside>
+
+    <article class="docs-content">
+      <h1>ORVIX Install Guide – Linux, Windows, Android</h1>
+      <p>
+        ORVIX ships as verified prebuilt binaries for Linux x86_64, Windows x86_64, and Android ARM64 (Termux/ADB). You do not need a Rust toolchain, Node.js, Chromium, or MSYS2 to install and run the browser. Every installer downloads the latest release manifest and checks the binary digest with SHA-256 before activating it.
+      </p>
+      <div class="callout">
+        Looking for the complete CLI flag list or JSONL schema? Jump back to the <a href="../docs/">ORVIX Documentation</a> or browse focused guides for <a href="../ai-scraping/">AI scraping</a> and the <a href="../mcp-server/">20-tool MCP server</a>.
+      </div>
+
+      <h2 id="platforms">Prebuilt Platform Summary (v1.3.0)</h2>
+      <p>All release artifacts are stripped and smoke-tested before publishing. Pick the platform that matches your workstation, CI runner, or Android device:</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Platform</th><th>Binary Size</th><th>Notes</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Linux x86_64 (<code>default</code>)</td><td>3.32 MiB</td><td>Headless-only CLI, 5.6 MiB RSS in AI mode</td></tr>
+            <tr><td>Linux x86_64 (<code>visual</code>)</td><td>3.35 MiB</td><td>Adds FreeType font rendering for screenshots, 6.4 MiB RSS in AI mode</td></tr>
+            <tr><td>Windows x86_64</td><td>9.26 MiB</td><td>Single standalone static <code>orvix.exe</code> — zero extra DLLs</td></tr>
+            <tr><td>Android AArch64</td><td>7.19 MiB</td><td>Native <code>ELF64 PIE</code> binary for Termux/ADB</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="linux">Install on Linux (x86_64)</h2>
+      <p>Run the shell installer to fetch the latest release with automatic SHA-256 verification. By default, Linux installs the <code>visual</code> variant so screenshot commands include system font rendering. Set <code>ORVIX_VARIANT=default</code> if you only need headless extraction.</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>curl -fsSL https://orvixweb.pages.dev/install.sh | sh
+orvix --version</pre>
+      </div>
+      <p>Linux builds link standard system OpenSSL, zlib, and brotli libraries. The <code>visual</code> build also uses FreeType, Fontconfig, libpng, libjpeg, and libwebp for rendering images and text into PNG screenshots.</p>
+
+      <h2 id="windows">Install on Windows (x86_64)</h2>
+      <p>Run the PowerShell installer on Windows x86_64. The Windows release statically links OpenSSL 3.4, zlib, and brotli into a single standalone <code>orvix.exe</code> executable, so no extra DLLs or MSYS2 environment are required.</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>irm https://orvixweb.pages.dev/install.ps1 | iex
+orvix --version</pre>
+      </div>
+      <p>After installation completes, open a fresh PowerShell or Command Prompt window if <code>orvix</code> is not yet visible in your current shell session's <code>PATH</code>.</p>
+
+      <h2 id="android">Install on Android (ARM64 / Termux)</h2>
+      <p>Inside Termux on an ARM64 Android device, use the same shell installer. The Android release is a native <code>aarch64-linux-android</code> CLI binary with OpenSSL 3.4, zlib, brotli, and QuickJS-ng statically linked. There is currently no Android APK; ORVIX targets Termux and ADB environments.</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>curl -fsSL https://orvixweb.pages.dev/install.sh | sh
+orvix --version</pre>
+      </div>
+
+      <h2 id="verify">Manual SHA-256 Verification</h2>
+      <p>If you download release files manually or audit them in CI, verify every artifact against the published checksum file before executing it:</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>curl -fsSLO https://orvixweb.pages.dev/releases/SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt --ignore-missing</pre>
+      </div>
+
+      <h2 id="updates">Auto-Update &amp; Rollback</h2>
+      <p>ORVIX includes a built-in native-TLS self-updater backed by pure-Rust FIPS 180-4 SHA-256 verification. Before replacing the installed executable, it smoke-tests the new binary with <code>--version</code>, keeps a rolling backup at <code>~/.orvix/backups/orvix-prev</code>, and remembers rolled-back digests via <code>rejectedSha256</code> so broken builds are not reapplied.</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>orvix update --check      # Check local vs remote SHA-256 (JSON)
+orvix update              # Download, verify, smoke-test &amp; swap
+orvix update --rollback   # Restore previous backup &amp; block broken hash
+# Disable auto-check on interactive startup:
+ORVIX_DISABLE_AUTO_UPDATE=1 orvix</pre>
+      </div>
+      <p>Headless AI commands (<code>get</code>, <code>data</code>, <code>crawl</code>, <code>mcp</code>, and <code>--serve</code>) never block on startup update checks, keeping stdout clean and startup latency low. If you use ORVIX inside Claude Code, Cursor, or OpenCode, restart the MCP client after updating so stale <code>orvix mcp</code> processes load the new binary.</p>
+
+      <h2 id="doctor">Verify Your Setup with <code>orvix doctor</code></h2>
+      <p>Run <code>orvix doctor</code> after installing to inspect OS and architecture detection, real RSS memory telemetry on Linux and Windows, DOM/AI single-pass mode, QuickJS-ng memory and timeout budgets, core SPA APIs (<code>Promise</code>, <code>MutationObserver</code>, <code>requestAnimationFrame</code>, <code>localStorage</code>, Shadow DOM), and JavaScript error diagnostics.</p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>orvix doctor
+orvix get https://example.org</pre>
+      </div>
+
+      <h2>Next Steps</h2>
+      <ul>
+        <li><a href="../ai-scraping/">Scrape websites to clean Markdown for AI</a> with <code>orvix get</code> and <code>orvix data</code>.</li>
+        <li><a href="../web-search/">Run free zero-key web search</a> with <code>orvix search</code>.</li>
+        <li><a href="../mcp-server/">Connect the 20-tool MCP server</a> to Claude Code, Cursor, OpenCode, or Antigravity.</li>
+        <li><a href="../docs/">Browse the complete ORVIX documentation</a> for every CLI flag and troubleshooting tip.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
+        </picture>
+        <span>ORVIX &middot; All Rights Reserved</span>
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../mcp-server/">MCP Server</a>
+        <a href="../web-search/">Web Search</a>
+        <a href="../rag-pipeline/">RAG Pipeline</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="../sitemap.xml">sitemap.xml</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js?v=4"></script>
+</body>
+</html>

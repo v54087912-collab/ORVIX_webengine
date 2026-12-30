@@ -3,28 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ORVIX Documentation — CLI, AI Scraping, Web Search &amp; 20-Tool MCP</title>
-  <meta name="description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, zero-key web search, parallel crawl, sitemap, JSONL schema, 20-tool MCP server configs, changelog, and troubleshooting.">
+  <title>ORVIX Docs – CLI, AI Scraping, Search &amp; MCP Server</title>
+  <meta name="description" content="Complete ORVIX docs: Linux, Windows &amp; Android install, AI Markdown scraping, zero-key web search, RAG pipelines, CLI flags, and 20-tool MCP setup.">
   <meta name="author" content="ORVIX">
-  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://orvixweb.pages.dev/docs/">
   <meta name="theme-color" content="#050507">
   <meta property="og:site_name" content="ORVIX">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://orvixweb.pages.dev/docs/">
-  <meta property="og:title" content="ORVIX Documentation — CLI, AI Scraping, Web Search &amp; MCP">
-  <meta property="og:description" content="Complete ORVIX documentation: Linux/Windows/Android install, AI scraping mode, zero-key web search, parallel crawl, sitemap, JSONL schema, 20-tool MCP server, and FAQs.">
+  <meta property="og:title" content="ORVIX Docs – CLI, AI Scraping, Search &amp; MCP Server">
+  <meta property="og:description" content="Complete ORVIX docs: Linux, Windows &amp; Android install, AI Markdown scraping, zero-key web search, RAG pipelines, CLI flags, and 20-tool MCP setup.">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="ORVIX Documentation">
+  <meta property="og:image:alt" content="ORVIX Documentation – CLI, AI Scraping, Search and MCP Server">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ORVIX Documentation">
-  <meta name="twitter:description" content="CLI reference, AI scraping, zero-key web search, parallel crawl, sitemap, 20-tool MCP server, and FAQs.">
+  <meta name="twitter:title" content="ORVIX Docs – CLI, AI Scraping, Search &amp; MCP Server">
+  <meta name="twitter:description" content="Linux, Windows &amp; Android install, AI Markdown scraping, zero-key web search, RAG pipelines, CLI flags, and 20-tool MCP setup.">
   <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
-  <meta name="twitter:image:alt" content="ORVIX Documentation">
+  <meta name="twitter:image:alt" content="ORVIX Documentation – CLI, AI Scraping, Search and MCP Server">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
@@ -39,11 +39,18 @@
     "@graph": [
       {
         "@type": "TechArticle",
-        "headline": "ORVIX Documentation — CLI, AI Scraping, Web Search & MCP",
-        "description": "Complete ORVIX documentation covering install, CLI flags, zero-key web search, parallel crawling, JSONL schema, and the 20-tool MCP server.",
+        "headline": "ORVIX Docs – CLI, AI Scraping, Search & MCP Server",
+        "description": "Complete ORVIX docs: Linux, Windows & Android install, AI Markdown scraping, zero-key web search, RAG pipelines, CLI flags, and 20-tool MCP setup.",
         "url": "https://orvixweb.pages.dev/docs/",
+        "mainEntityOfPage": "https://orvixweb.pages.dev/docs/",
         "isPartOf": "https://orvixweb.pages.dev/",
+        "dateModified": "2026-12-30",
         "image": "https://orvixweb.pages.dev/assets/og-preview.png",
+        "author": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        },
         "publisher": {
           "@type": "Organization",
           "name": "ORVIX",
@@ -75,7 +82,10 @@
   <header class="site-nav">
     <div class="container nav-inner">
       <a class="brand" href="../">
-        <img src="../assets/icon-192.png" alt="ORVIX" width="28" height="28">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX brand mark" width="28" height="28">
+        </picture>
         <span>ORVIX</span>
       </a>
       <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
@@ -83,9 +93,11 @@
       </button>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="../">Home</a>
-        <a class="active" href="./">Docs</a>
-        <a href="../llms.txt">llms.txt</a>
-        <a href="../llms-full.txt">llms-full.txt</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../web-search/">Search</a>
+        <a href="../mcp-server/">MCP</a>
+        <a href="../rag-pipeline/">RAG</a>
         <a class="nav-cta" href="./">Docs</a>
       </nav>
     </div>
@@ -106,6 +118,13 @@
       <a href="#jsonl-schema">JSONL &amp; Data Schema</a>
       <a href="#rag-pipeline">RAG &amp; Export Pipeline</a>
 
+      <h4>Focused Guides</h4>
+      <a href="../install/">Install Guide</a>
+      <a href="../ai-scraping/">AI Scraping</a>
+      <a href="../mcp-server/">MCP Server</a>
+      <a href="../web-search/">Web Search</a>
+      <a href="../rag-pipeline/">RAG Pipeline</a>
+
       <h4>Reference</h4>
       <a href="#cli-flags">CLI Flags</a>
       <a href="#mcp">MCP Server (20 Tools)</a>
@@ -125,6 +144,7 @@
         <strong>For AI Agents &amp; LLMs:</strong> Fetch
         <a href="../llms.txt"><code>/llms.txt</code></a> for the concise index or
         <a href="../llms-full.txt"><code>/llms-full.txt</code></a> for this entire documentation in plain Markdown.
+        Focused guides: <a href="../install/">Install</a> &middot; <a href="../ai-scraping/">AI Scraping</a> &middot; <a href="../mcp-server/">MCP Server</a> &middot; <a href="../web-search/">Web Search</a> &middot; <a href="../rag-pipeline/">RAG Pipeline</a>.
       </div>
 
       <h2 id="install-linux">Install on Linux (x86_64)</h2>
@@ -403,13 +423,20 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre>
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <img src="../assets/icon-192.png" alt="ORVIX" width="22" height="22">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
+        </picture>
         <span>ORVIX &middot; All Rights Reserved</span>
       </div>
       <div class="footer-links">
         <a href="../">Home</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../mcp-server/">MCP Server</a>
+        <a href="../web-search/">Web Search</a>
+        <a href="../rag-pipeline/">RAG Pipeline</a>
         <a href="../llms.txt">llms.txt</a>
-        <a href="../llms-full.txt">llms-full.txt</a>
         <a href="../sitemap.xml">sitemap.xml</a>
       </div>
     </div>
