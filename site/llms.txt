@@ -8,14 +8,14 @@
 - Self-update / rollback: `orvix update`, `orvix update --check`, `orvix update --rollback`
 
 ## Links
-- [Documentation](/docs/)
-- [Install Guide (Linux, Windows, Android)](/install/)
-- [AI Scraping to Markdown](/ai-scraping/)
-- [MCP Server (20 Tools)](/mcp-server/)
-- [Free Zero-Key Web Search](/web-search/)
-- [RAG Knowledge Base Pipeline](/rag-pipeline/)
-- [Full AI Reference (llms-full.txt)](/llms-full.txt)
-- [Sitemap](/sitemap.xml)
+- [Documentation](https://orvixweb.pages.dev/docs/)
+- [Install Guide (Linux, Windows, Android)](https://orvixweb.pages.dev/install/)
+- [AI Scraping to Markdown](https://orvixweb.pages.dev/ai-scraping/)
+- [MCP Server (20 Tools)](https://orvixweb.pages.dev/mcp-server/)
+- [Free Zero-Key Web Search](https://orvixweb.pages.dev/web-search/)
+- [RAG Knowledge Base Pipeline](https://orvixweb.pages.dev/rag-pipeline/)
+- [Full AI Reference (llms-full.txt)](https://orvixweb.pages.dev/llms-full.txt)
+- [Sitemap](https://orvixweb.pages.dev/sitemap.xml)
 
 ## Quick Start Commands
 - Clean main-content Markdown (AI mode, zero CSS cascade):
@@ -39,7 +39,7 @@
 - MCP server (20 tools incl. smart `navigate`, `extract_data`, blank-page `screenshot` detection for Claude Code, Cursor, Codex):
   `orvix mcp`
 
-## Key Benchmarks (Verified)
+## Benchmarks (measured on CI)
 - Binary size: 3.32 MiB (Linux default) / 3.35 MiB (Linux visual) / 7.19 MiB (Android ARM64) / 9.26 MiB (Windows standalone single EXE, zero DLLs)
 - RSS memory (Linux AI mode): 5.6 MiB (default) / 6.4 MiB (visual)
 - Live SPA verification (zero errors/warnings): `react.dev` (Next.js, 370 ms, 30.2 MiB RSS, 91 links), `tgdriveo.pages.dev` (React 19 + Dexie + Firebase + Tailwind v4 + lazy Login chunk)
