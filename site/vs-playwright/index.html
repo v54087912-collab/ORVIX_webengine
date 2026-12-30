@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ORVIX vs Playwright &amp; Headless Chrome for AI Agents</title>
+  <meta name="description" content="Honest comparison of ORVIX (3.32 MiB pure Rust, 5.6 MiB RSS, 20-tool MCP) vs Playwright and Headless Chrome for AI scraping, RAG, and agent workflows.">
+  <meta name="author" content="ORVIX">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://orvixweb.pages.dev/vs-playwright/">
+  <meta name="theme-color" content="#050507">
+  <meta property="og:site_name" content="ORVIX">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://orvixweb.pages.dev/vs-playwright/">
+  <meta property="og:title" content="ORVIX vs Playwright &amp; Headless Chrome for AI Agents">
+  <meta property="og:description" content="Honest comparison of ORVIX (3.32 MiB pure Rust, 5.6 MiB RSS, 20-tool MCP) vs Playwright and Headless Chrome for AI scraping, RAG, and agent workflows.">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ORVIX vs Playwright and Headless Chrome Comparison">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ORVIX vs Playwright &amp; Headless Chrome for AI Agents">
+  <meta name="twitter:description" content="When to pick ORVIX (3.32 MiB Rust, 5.6 MiB RSS) vs Playwright / Headless Chrome for AI scraping, RAG, and MCP agents.">
+  <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta name="twitter:image:alt" content="ORVIX vs Playwright and Headless Chrome Comparison">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
+  <link rel="stylesheet" href="../assets/style.css?v=4">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "ORVIX vs Playwright & Headless Chrome for AI Agents",
+        "description": "Honest comparison of ORVIX (3.32 MiB pure Rust, 5.6 MiB RSS, 20-tool MCP) vs Playwright and Headless Chrome for AI scraping, RAG, and agent workflows.",
+        "url": "https://orvixweb.pages.dev/vs-playwright/",
+        "mainEntityOfPage": "https://orvixweb.pages.dev/vs-playwright/",
+        "isPartOf": "https://orvixweb.pages.dev/",
+        "codeRepository": "https://github.com/v54087912-collab/ORVIX_webengine",
+        "license": [
+          "https://spdx.org/licenses/MIT",
+          "https://spdx.org/licenses/Apache-2.0"
+        ],
+        "isAccessibleForFree": true,
+        "dateModified": "2026-12-30",
+        "image": "https://orvixweb.pages.dev/assets/og-preview.png",
+        "author": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://orvixweb.pages.dev/" },
+          { "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://orvixweb.pages.dev/docs/" },
+          { "@type": "ListItem", "position": 3, "name": "ORVIX vs Playwright", "item": "https://orvixweb.pages.dev/vs-playwright/" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX brand mark" width="28" height="28">
+        </picture>
+        <span>ORVIX</span>
+      </a>
+      <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../">Home</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../web-search/">Search</a>
+        <a href="../mcp-server/">MCP</a>
+        <a href="../rag-pipeline/">RAG</a>
+        <a class="nav-cta" href="../docs/">Docs</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-layout">
+    <aside class="docs-sidebar">
+      <h4>On This Page</h4>
+      <a href="#comparison">Side-by-Side Table</a>
+      <a href="#choose-orvix">When to Choose ORVIX</a>
+      <a href="#choose-playwright">When to Choose Playwright</a>
+      <a href="#hybrid">Using Both Together</a>
+      <a href="#try">Quick Start</a>
+
+      <h4>Related Guides</h4>
+      <a href="../firecrawl-alternative/">Firecrawl Alternative</a>
+      <a href="../ai-agent-browser/">AI Agent Browser</a>
+      <a href="../mcp-server/">MCP Server Setup</a>
+      <a href="../docs/">Full Documentation</a>
+    </aside>
+
+    <article class="docs-content">
+      <h1>ORVIX vs Playwright &amp; Headless Chrome for AI Agents</h1>
+      <p>
+        Playwright and Headless Chrome are excellent for end-to-end browser testing and full web-platform fidelity. However, many AI agent and RAG workloads only need fast HTML fetching, clean Markdown, structured JSON metadata, web search, and lightweight SPA hydration. ORVIX is a purpose-built, open-source (<code>MIT OR Apache-2.0</code>) Rust alternative designed for that exact workload without bundling Chromium or Node.js.
+      </p>
+      <div class="callout">
+        Want a self-hosted Markdown scraping API instead? See <a href="../firecrawl-alternative/">ORVIX as a Firecrawl alternative</a>. For MCP-native agent workflows, read the <a href="../ai-agent-browser/">AI Agent Browser guide</a>.
+      </div>
+
+      <h2 id="comparison">Side-by-Side Comparison</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Dimension</th><th>ORVIX v1.3.0</th><th>Playwright / Headless Chrome</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Binary / footprint</strong></td><td><strong>3.32 MiB</strong> (Linux) / 9.26 MiB (Windows static EXE)</td><td>~150–400+ MB plus browser download</td></tr>
+            <tr><td><strong>Cold start</strong></td><td><strong>5–10 ms</strong></td><td>300–1,500+ ms</td></tr>
+            <tr><td><strong>RSS memory (AI mode)</strong></td><td><strong>5.6 MiB</strong> (14–36 MiB on heavy CSS sites)</td><td>150–300+ MB per browser instance</td></tr>
+            <tr><td><strong>External dependencies</strong></td><td>0 crates.io deps (OpenSSL, zlib, brotli)</td><td>Node.js or Python + full Chromium libs</td></tr>
+            <tr><td><strong>JavaScript runtime</strong></td><td>Sandboxed QuickJS-ng (64 MiB soft, 256 MiB max auto; 128 MiB Android)</td><td>V8 JIT (full web platform parity)</td></tr>
+            <tr><td><strong>Built-in MCP server</strong></td><td>Yes — <strong>20 tools</strong> via <code>orvix mcp</code></td><td>Requires a separate MCP adapter</td></tr>
+            <tr><td><strong>Zero-key web search</strong></td><td>Built in (<code>orvix search</code>, DuckDuckGo HTML / SearXNG)</td><td>Not built in</td></tr>
+            <tr><td><strong>Android / Termux</strong></td><td>Native ARM64 binary (7.19 MiB)</td><td>Not officially targeted</td></tr>
+            <tr><td><strong>Best suited for</strong></td><td>AI scraping, RAG crawls, docs, MCP agents, low-RAM servers</td><td>WebGL, DRM video, browser extensions, anti-bot SPAs</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="choose-orvix">When ORVIX Is the Better Fit</h2>
+      <ul>
+        <li><strong>Low-RAM environments &amp; CI runners:</strong> Default <code>--profile ai</code> skips external CSS and cascade while still respecting inline <code>display: none</code>, keeping memory around 5.6 MiB RSS on Linux.</li>
+        <li><strong>High-throughput RAG &amp; documentation ingestion:</strong> Built-in parallel BFS <code>crawl</code>, XML <code>sitemap</code> ingestion, <code>--stdin</code> JSONL streaming, and heading-aware <code>--chunk</code> splits run in one binary (3,888 pages/sec in Linux CI on a 100-page crawl with <code>-j 4</code>).</li>
+        <li><strong>Zero-adapter MCP tooling:</strong> Running <code>orvix mcp</code> exposes 20 browser, DOM, search, extraction, JS, screenshot, and privacy tools over stdio directly to Claude Code, Cursor, OpenCode, and Antigravity.</li>
+        <li><strong>Fast adaptive JS:</strong> With <code>--js-auto</code>, ORVIX parses static HTML with zero JS first and boots sandboxed QuickJS-ng only on empty SPA shells.</li>
+      </ul>
+
+      <h2 id="choose-playwright">When Playwright / Headless Chrome Is Still the Right Tool</h2>
+      <p>
+        ORVIX does not try to replace every Chromium feature. Keep Playwright or Headless Chrome for workloads that require:
+      </p>
+      <ul>
+        <li>Complex interactive web apps relying on full V8 JIT speed or unimplemented browser APIs.</li>
+        <li>Heavy WebGL, Canvas-intensive games, WebRTC, or DRM-protected video playback.</li>
+        <li>Browser extensions or pixel-identical cross-browser visual regression testing.</li>
+        <li>Sites protected by interactive CAPTCHAs or strict anti-bot / HTTP 429 limits.</li>
+      </ul>
+
+      <h2 id="hybrid">Using Both in One AI Pipeline</h2>
+      <p>
+        Many teams use ORVIX as the fast default fetcher and escalate only edge-case URLs to Playwright. For example, run <code>orvix data --js-auto</code> first; inspect <code>"rendered"</code> and <code>"js_error"</code> in the JSON output, and only invoke Headless Chrome for pages that genuinely require full Chromium.
+      </p>
+
+      <h2 id="try">Quick Start with ORVIX</h2>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre># Install on Linux / Android Termux
+curl -fsSL https://orvixweb.pages.dev/install.sh | sh
+
+# Extract clean Markdown for an LLM
+orvix get https://example.org --max-tokens 1500
+
+# Structured JSON with adaptive QuickJS-ng for SPA shells
+orvix data https://example.org --js-auto
+
+# Register the 20-tool MCP server in Claude Code
+claude mcp add orvix -- /absolute/path/to/orvix mcp</pre>
+      </div>
+
+      <h2>Next Steps</h2>
+      <ul>
+        <li><a href="../install/">Install ORVIX on Linux, Windows, or Android</a> (or build from source on GitHub).</li>
+        <li><a href="../firecrawl-alternative/">Compare ORVIX as a self-hosted Firecrawl alternative</a>.</li>
+        <li><a href="../ai-scraping/">Deep dive into zero-CSS AI Markdown scraping</a>.</li>
+        <li><a href="../docs/">Browse the full ORVIX documentation</a>.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
+        </picture>
+        <span>ORVIX &middot; Licensed under MIT OR Apache-2.0</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine">GitHub</a>
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine/blob/main/SECURITY.md">Security</a>
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../mcp-server/">MCP Server</a>
+        <a href="../web-search/">Web Search</a>
+        <a href="../rag-pipeline/">RAG Pipeline</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="../sitemap.xml">sitemap.xml</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js?v=4"></script>
+</body>
+</html>

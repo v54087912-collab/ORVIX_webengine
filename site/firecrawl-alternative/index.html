@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ORVIX – Self-Hosted Rust Alternative to Firecrawl</title>
+  <meta name="description" content="Self-hosted, open-source Firecrawl alternative in one 3.32 MiB Rust binary. Convert URLs, crawls, and sitemaps to Markdown and JSONL with zero API keys.">
+  <meta name="author" content="ORVIX">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://orvixweb.pages.dev/firecrawl-alternative/">
+  <meta name="theme-color" content="#050507">
+  <meta property="og:site_name" content="ORVIX">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://orvixweb.pages.dev/firecrawl-alternative/">
+  <meta property="og:title" content="ORVIX – Self-Hosted Rust Alternative to Firecrawl">
+  <meta property="og:description" content="Self-hosted, open-source Firecrawl alternative in one 3.32 MiB Rust binary. Convert URLs, crawls, and sitemaps to Markdown and JSONL with zero API keys.">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ORVIX – Self-Hosted Rust Alternative to Firecrawl">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ORVIX – Self-Hosted Rust Alternative to Firecrawl">
+  <meta name="twitter:description" content="Single 3.32 MiB Rust binary for URL-to-Markdown, structured JSON, parallel BFS crawls, sitemaps, zero-key search, and local REST API.">
+  <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta name="twitter:image:alt" content="ORVIX – Self-Hosted Rust Alternative to Firecrawl">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
+  <link rel="stylesheet" href="../assets/style.css?v=4">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "ORVIX – Self-Hosted Rust Alternative to Firecrawl",
+        "description": "Self-hosted, open-source Firecrawl alternative in one 3.32 MiB Rust binary. Convert URLs, crawls, and sitemaps to Markdown and JSONL with zero API keys.",
+        "url": "https://orvixweb.pages.dev/firecrawl-alternative/",
+        "mainEntityOfPage": "https://orvixweb.pages.dev/firecrawl-alternative/",
+        "isPartOf": "https://orvixweb.pages.dev/",
+        "codeRepository": "https://github.com/v54087912-collab/ORVIX_webengine",
+        "license": [
+          "https://spdx.org/licenses/MIT",
+          "https://spdx.org/licenses/Apache-2.0"
+        ],
+        "isAccessibleForFree": true,
+        "dateModified": "2026-12-30",
+        "image": "https://orvixweb.pages.dev/assets/og-preview.png",
+        "author": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://orvixweb.pages.dev/" },
+          { "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://orvixweb.pages.dev/docs/" },
+          { "@type": "ListItem", "position": 3, "name": "Firecrawl Alternative", "item": "https://orvixweb.pages.dev/firecrawl-alternative/" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX brand mark" width="28" height="28">
+        </picture>
+        <span>ORVIX</span>
+      </a>
+      <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../">Home</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../web-search/">Search</a>
+        <a href="../mcp-server/">MCP</a>
+        <a href="../rag-pipeline/">RAG</a>
+        <a class="nav-cta" href="../docs/">Docs</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-layout">
+    <aside class="docs-sidebar">
+      <h4>On This Page</h4>
+      <a href="#why">Single-Binary Approach</a>
+      <a href="#mapping">Workflow Mapping</a>
+      <a href="#rest-api">Local REST API</a>
+      <a href="#search-crawl">Search + Crawl + Export</a>
+      <a href="#limits">Honest Trade-Offs</a>
+
+      <h4>Related Guides</h4>
+      <a href="../vs-playwright/">ORVIX vs Playwright</a>
+      <a href="../ai-agent-browser/">AI Agent Browser</a>
+      <a href="../rag-pipeline/">RAG Pipeline Guide</a>
+      <a href="../docs/">Full Documentation</a>
+    </aside>
+
+    <article class="docs-content">
+      <h1>ORVIX – Self-Hosted Rust Alternative to Firecrawl</h1>
+      <p>
+        If you want URL-to-Markdown scraping, crawling, sitemap ingestion, and web search for LLM applications without managing cloud API keys or multi-container scraping stacks, ORVIX offers a minimal open-source (<code>MIT OR Apache-2.0</code>) alternative. Everything runs inside one pure-Rust binary with zero crates.io dependencies — on Linux, Windows, or Android Termux.
+      </p>
+      <div class="callout">
+        Need browser-level fidelity comparison? Read <a href="../vs-playwright/">ORVIX vs Playwright &amp; Headless Chrome</a>. To inspect all CLI flags, visit the <a href="../docs/">ORVIX Documentation</a>.
+      </div>
+
+      <h2 id="why">Why a Single Self-Hosted Binary?</h2>
+      <p>
+        Instead of deploying separate headless browser pools, queue brokers, and cloud API tokens, ORVIX handles fetching, strict OpenSSL TLS, HTML parsing, boilerplate removal, Markdown conversion, structured metadata extraction, sandboxed QuickJS-ng hydration, and JSONL streaming inside one process (3.32 MiB on Linux, 5.6 MiB RSS in AI mode).
+      </p>
+
+      <h2 id="mapping">Core Scraping Workflows</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Task</th><th>ORVIX Command / Endpoint</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Single URL to clean Markdown</td><td><code>orvix get https://example.org --max-tokens 1500</code></td></tr>
+            <tr><td>Structured JSON (meta, OG, JSON-LD, chunks)</td><td><code>orvix data https://example.org --chunk 1200</code></td></tr>
+            <tr><td>SPA JavaScript rendering</td><td><code>orvix data https://example.org --js-auto</code></td></tr>
+            <tr><td>Same-domain BFS crawl</td><td><code>orvix crawl https://docs.example.org --depth 2 --max-pages 100 -j 4</code></td></tr>
+            <tr><td>XML sitemap ingestion</td><td><code>orvix sitemap https://example.org/sitemap.xml -j 4 --max-pages 200</code></td></tr>
+            <tr><td>Free zero-key web search</td><td><code>orvix search "rust web engine" --limit 15 --dump markdown</code></td></tr>
+            <tr><td>Local warm HTTP API</td><td><code>orvix --serve 127.0.0.1:8765</code> (<code>POST /scrape</code>, <code>POST /batch</code>)</td></tr>
+            <tr><td>AI agent tool integration</td><td><code>orvix mcp</code> (20 native MCP tools over stdio)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="rest-api">Run a Warm Local Scrape API</h2>
+      <p>
+        Start ORVIX in loopback server mode to accept persistent warm JSON requests from Python, Node.js, or any HTTP client with optional Bearer token authentication. In CI measurements on <code>example.com</code>, warm <code>POST /scrape</code> responds in 19.0 ms wall time (17 ms inner) by reusing keep-alive connections and DNS/TLS pools.
+      </p>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre>orvix --serve 127.0.0.1:8765</pre>
+      </div>
+      <ul>
+        <li><code>POST /scrape</code> accepts <code>{ "url", "selector"?, "max_chars"?, "max_tokens"?, "chunk"? }</code>.</li>
+        <li><code>POST /batch</code> accepts <code>{ "urls": [...], "jobs"?: 4, "selector"?, "max_chars"?, "max_tokens"?, "chunk"? }</code> and preserves result order.</li>
+      </ul>
+
+      <h2 id="search-crawl">Zero-Key Search + Crawl + Markdown Export</h2>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre># Discover URLs without an API key (DuckDuckGo HTML or optional SearXNG JSON)
+orvix search "rust headless browser" --limit 15 --dump markdown
+
+# Crawl a docs site and export clean .md files + index.jsonl
+orvix crawl https://docs.example.org --depth 2 --max-pages 100 -j 4 \
+  --include /docs/ --exclude /login --retries 2 --delay-ms 50 \
+  --progress --out-dir ./docs
+
+# Stream a large URL list from stdin with HTTP 304 disk caching
+cat urls.txt | orvix --profile ai --dump jsonl --stdin --dedup -j 8 \
+  --chunk 1000 --cache-dir ./cache --out-dir ./kb</pre>
+      </div>
+
+      <h2 id="limits">Honest Scope &amp; Trade-Offs</h2>
+      <p>
+        ORVIX is ideal when you want local privacy, minimal RAM, zero API keys, and fast Markdown or RAG ingestion from docs, blogs, news sites, and standard SPAs. It does <strong>not</strong> provide managed proxy rotation, CAPTCHA solving, anti-bot bypassing, or hosted cloud infrastructure. Sites that enforce interactive CAPTCHAs or aggressive HTTP 429 rate limits may require a separate workflow.
+      </p>
+
+      <h2>Next Steps</h2>
+      <ul>
+        <li><a href="../install/">Install ORVIX in one command</a> or build from source on <a href="https://github.com/v54087912-collab/ORVIX_webengine">GitHub</a>.</li>
+        <li><a href="../rag-pipeline/">Build a RAG knowledge base</a> with chunking, dedup, and YAML frontmatter export.</li>
+        <li><a href="../ai-agent-browser/">Connect ORVIX to Claude Code, Cursor, or OpenCode</a>.</li>
+        <li><a href="../docs/">Read the full CLI and schema documentation</a>.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
+        </picture>
+        <span>ORVIX &middot; Licensed under MIT OR Apache-2.0</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine">GitHub</a>
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine/blob/main/SECURITY.md">Security</a>
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../mcp-server/">MCP Server</a>
+        <a href="../web-search/">Web Search</a>
+        <a href="../rag-pipeline/">RAG Pipeline</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="../sitemap.xml">sitemap.xml</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js?v=4"></script>
+</body>
+</html>

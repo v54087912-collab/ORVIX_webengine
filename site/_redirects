@@ -11,6 +11,12 @@
 /web-search/index.html /web-search/ 301
 /rag-pipeline /rag-pipeline/ 301
 /rag-pipeline/index.html /rag-pipeline/ 301
+/vs-playwright /vs-playwright/ 301
+/vs-playwright/index.html /vs-playwright/ 301
+/firecrawl-alternative /firecrawl-alternative/ 301
+/firecrawl-alternative/index.html /firecrawl-alternative/ 301
+/ai-agent-browser /ai-agent-browser/ 301
+/ai-agent-browser/index.html /ai-agent-browser/ 301
 /llms /llms.txt 301
 /llms-full /llms-full.txt 301
 /faq /#faq 302

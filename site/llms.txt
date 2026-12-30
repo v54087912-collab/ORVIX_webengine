@@ -14,6 +14,9 @@
 - [MCP Server (20 Tools)](https://orvixweb.pages.dev/mcp-server/)
 - [Free Zero-Key Web Search](https://orvixweb.pages.dev/web-search/)
 - [RAG Knowledge Base Pipeline](https://orvixweb.pages.dev/rag-pipeline/)
+- [ORVIX vs Playwright & Headless Chrome](https://orvixweb.pages.dev/vs-playwright/)
+- [Self-Hosted Firecrawl Alternative](https://orvixweb.pages.dev/firecrawl-alternative/)
+- [Headless Browser for AI Agents](https://orvixweb.pages.dev/ai-agent-browser/)
 - [Full AI Reference (llms-full.txt)](https://orvixweb.pages.dev/llms-full.txt)
 - [Sitemap](https://orvixweb.pages.dev/sitemap.xml)
 

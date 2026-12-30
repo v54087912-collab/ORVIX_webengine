@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Headless Browser for AI Agents &amp; Coding LLMs – ORVIX</title>
+  <meta name="description" content="Give AI agents, Claude Code, Cursor, and OpenCode a private 3.32 MiB Rust browser with zero-key web search, SPA waits, Markdown extraction, and 20 MCP tools.">
+  <meta name="author" content="ORVIX">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://orvixweb.pages.dev/ai-agent-browser/">
+  <meta name="theme-color" content="#050507">
+  <meta property="og:site_name" content="ORVIX">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://orvixweb.pages.dev/ai-agent-browser/">
+  <meta property="og:title" content="Headless Browser for AI Agents &amp; Coding LLMs – ORVIX">
+  <meta property="og:description" content="Give AI agents, Claude Code, Cursor, and OpenCode a private 3.32 MiB Rust browser with zero-key web search, SPA waits, Markdown extraction, and 20 MCP tools.">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ORVIX – Headless Browser for AI Agents and Coding LLMs">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Headless Browser for AI Agents &amp; Coding LLMs – ORVIX">
+  <meta name="twitter:description" content="Privacy-first, open-source Rust browser built for AI agents with 20 MCP tools, smart SPA navigation, fallback metadata, and zero-key search.">
+  <meta name="twitter:image" content="https://orvixweb.pages.dev/assets/og-preview.png">
+  <meta name="twitter:image:alt" content="ORVIX – Headless Browser for AI Agents and Coding LLMs">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
+  <link rel="stylesheet" href="../assets/style.css?v=4">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "Headless Browser for AI Agents & Coding LLMs – ORVIX",
+        "description": "Give AI agents, Claude Code, Cursor, and OpenCode a private 3.32 MiB Rust browser with zero-key web search, SPA waits, Markdown extraction, and 20 MCP tools.",
+        "url": "https://orvixweb.pages.dev/ai-agent-browser/",
+        "mainEntityOfPage": "https://orvixweb.pages.dev/ai-agent-browser/",
+        "isPartOf": "https://orvixweb.pages.dev/",
+        "codeRepository": "https://github.com/v54087912-collab/ORVIX_webengine",
+        "license": [
+          "https://spdx.org/licenses/MIT",
+          "https://spdx.org/licenses/Apache-2.0"
+        ],
+        "isAccessibleForFree": true,
+        "dateModified": "2026-12-30",
+        "image": "https://orvixweb.pages.dev/assets/og-preview.png",
+        "author": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "ORVIX",
+          "url": "https://orvixweb.pages.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://orvixweb.pages.dev/" },
+          { "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://orvixweb.pages.dev/docs/" },
+          { "@type": "ListItem", "position": 3, "name": "AI Agent Browser", "item": "https://orvixweb.pages.dev/ai-agent-browser/" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX brand mark" width="28" height="28">
+        </picture>
+        <span>ORVIX</span>
+      </a>
+      <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../">Home</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../web-search/">Search</a>
+        <a href="../mcp-server/">MCP</a>
+        <a href="../rag-pipeline/">RAG</a>
+        <a class="nav-cta" href="../docs/">Docs</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-layout">
+    <aside class="docs-sidebar">
+      <h4>On This Page</h4>
+      <a href="#workflow">Agent Browsing Loop</a>
+      <a href="#diagnostics">SPA Diagnostics &amp; Fallback</a>
+      <a href="#safety">Session Isolation</a>
+      <a href="#llms-txt">Machine-Readable Docs</a>
+      <a href="#setup">Quick Setup</a>
+
+      <h4>Related Guides</h4>
+      <a href="../mcp-server/">MCP Server (20 Tools)</a>
+      <a href="../vs-playwright/">ORVIX vs Playwright</a>
+      <a href="../firecrawl-alternative/">Firecrawl Alternative</a>
+      <a href="../docs/">Full Documentation</a>
+    </aside>
+
+    <article class="docs-content">
+      <h1>Headless Browser for AI Agents &amp; Coding LLMs – ORVIX</h1>
+      <p>
+        Traditional desktop browsers were built for human tabs, extensions, and graphics compositors — not autonomous AI agents running inside tight token budgets and ephemeral sandboxes. ORVIX is an open-source (<code>MIT OR Apache-2.0</code>) Rust web engine designed from the ground up as a lightweight browser tool for LLMs, coding assistants, and research agents.
+      </p>
+      <div class="callout">
+        Looking for copy-paste JSON configs for Claude Code, Cursor, OpenCode, or Antigravity? Head to the <a href="../mcp-server/">20-tool MCP Server guide</a>.
+      </div>
+
+      <h2 id="workflow">Built for the Agent Browsing Loop</h2>
+      <p>Inside a single <code>orvix mcp</code> process, an AI agent can run a complete research or verification loop without juggling extra services:</p>
+      <ol>
+        <li><strong>Discover:</strong> Call <code>search</code> (DuckDuckGo HTML default or optional SearXNG JSON via <code>search_url</code>) with zero API keys required.</li>
+        <li><strong>Navigate:</strong> Call <code>navigate</code> with <code>wait_for_selector</code>, <code>wait_for_text</code>, or <code>wait_until</code> (<code>load</code>, <code>timers_idle</code>, <code>content_ready</code>).</li>
+        <li><strong>Extract:</strong> Use <code>extract_data</code> for metadata (OpenGraph, JSON-LD, embedded JSON), clean Markdown, links, and optional RAG chunks, or <code>snapshot</code> / <code>extract_text</code> / <code>extract_links</code>.</li>
+        <li><strong>Interact &amp; Inspect:</strong> Drive forms with <code>click</code>, <code>fill</code>, and <code>submit</code>, evaluate scripts with <code>eval</code>, check <code>console</code> logs, and capture PNGs with <code>screenshot</code> (including blank-page <code>is_blank</code> detection).</li>
+        <li><strong>Reset:</strong> Call <code>cookies_clear</code> or <code>block_domain</code> without restarting the server.</li>
+      </ol>
+
+      <h2 id="diagnostics">Structured Diagnostics &amp; Zero-JS Fallback</h2>
+      <p>
+        Agents need clear signals when a page fails to hydrate instead of silently receiving empty text. When a JavaScript app fails to render, <code>navigate</code> sets <code>"rendered": false</code>, populates <code>js_error</code> and <code>warnings</code>, and attaches zero-JS <code>fallback_data</code> (meta tags, OpenGraph, JSON-LD, and links) so the agent can decide whether to retry with higher memory limits (<code>js_mem_max_mb</code>) or fall back cleanly.
+      </p>
+
+      <h2 id="safety">Privacy &amp; Sandbox Safety for Untrusted URLs</h2>
+      <ul>
+        <li><strong>Zero disk persistence:</strong> Cookies, local storage, and session history live only in RAM and vanish on exit.</li>
+        <li><strong>Sandboxed QuickJS-ng:</strong> Vendored C core only, no filesystem or process access, fresh realm per navigation, 64 MiB soft heap cap with auto-escalation (256 MiB desktop / 128 MiB Android), and 8 s default timeout.</li>
+        <li><strong>Strict TLS &amp; size limits:</strong> OpenSSL certificate, hostname, and SNI verification, 8 MiB post-decompression body cap, 10-hop redirect limit, and same-origin ES module guard.</li>
+        <li><strong>Strict privacy profile:</strong> Launch <code>orvix mcp --profile privacy</code> to disable JS, enforce HTTPS-only, and block trackers when researching untrusted links.</li>
+      </ul>
+
+      <h2 id="llms-txt">Direct <code>llms.txt</code> Discovery for Agents</h2>
+      <p>
+        AI agents that want to read ORVIX&apos;s own documentation can fetch <a href="https://orvixweb.pages.dev/llms.txt"><code>/llms.txt</code></a> for the concise index or <a href="https://orvixweb.pages.dev/llms-full.txt"><code>/llms-full.txt</code></a> for the complete Markdown reference.
+      </p>
+
+      <h2 id="setup">Quick Setup</h2>
+      <div class="code-wrap">
+        <button class="copy-btn">Copy</button>
+        <pre># Install ORVIX
+curl -fsSL https://orvixweb.pages.dev/install.sh | sh
+
+# Register with Claude Code
+claude mcp add orvix -- /absolute/path/to/orvix mcp</pre>
+      </div>
+      <p>Windows users can install with <code>irm https://orvixweb.pages.dev/install.ps1 | iex</code>, or build from source on <a href="https://github.com/v54087912-collab/ORVIX_webengine">GitHub</a>.</p>
+
+      <h2>Next Steps</h2>
+      <ul>
+        <li><a href="../mcp-server/">Copy Cursor, OpenCode &amp; Antigravity MCP configs</a>.</li>
+        <li><a href="../vs-playwright/">Compare ORVIX vs Playwright &amp; Headless Chrome</a>.</li>
+        <li><a href="../firecrawl-alternative/">See how ORVIX works as a self-hosted Firecrawl alternative</a>.</li>
+        <li><a href="../web-search/">Explore zero-key web search options</a>.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <picture>
+          <source srcset="../assets/icon-64.webp" type="image/webp">
+          <img src="../assets/icon-192.png" alt="ORVIX footer logo" width="22" height="22">
+        </picture>
+        <span>ORVIX &middot; Licensed under MIT OR Apache-2.0</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine">GitHub</a>
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/v54087912-collab/ORVIX_webengine/blob/main/SECURITY.md">Security</a>
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="../install/">Install</a>
+        <a href="../ai-scraping/">AI Scraping</a>
+        <a href="../mcp-server/">MCP Server</a>
+        <a href="../web-search/">Web Search</a>
+        <a href="../rag-pipeline/">RAG Pipeline</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="../sitemap.xml">sitemap.xml</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js?v=4"></script>
+</body>
+</html>
