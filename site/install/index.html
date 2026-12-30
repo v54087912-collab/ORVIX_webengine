@@ -31,8 +31,9 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
-  <style>html,body{background:#050507;color:#e4e4e7;margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}</style>
-  <link rel="stylesheet" href="../assets/style.css?v=4">
+  <script>(function(){var t=null;try{t=localStorage.getItem("orvix-theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:light)").matches?"light":"dark"}document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=t==="light"?"#f6f7f9":"#050507"})()</script>
+  <style>html,body{margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}:root[data-theme="dark"],:root[data-theme="dark"] body{background:#050507;color:#e4e4e7}:root[data-theme="light"],:root[data-theme="light"] body{background:#f6f7f9;color:#22252d}</style>
+  <link rel="stylesheet" href="../assets/style.css?v=5">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -70,6 +71,7 @@
   </script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="site-nav">
     <div class="container nav-inner">
       <a class="brand" href="../">
@@ -79,9 +81,6 @@
         </picture>
         <span>ORVIX</span>
       </a>
-      <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-      </button>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="../">Home</a>
         <a class="active" href="./">Install</a>
@@ -91,6 +90,10 @@
         <a href="../rag-pipeline/">RAG</a>
         <a class="nav-cta" href="../docs/">Docs</a>
       </nav>
+      <div class="nav-actions">
+        <button class="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch to light mode" aria-pressed="false"><svg class="icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><svg class="icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
+        <button class="menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      </div>
     </div>
   </header>
 
@@ -112,7 +115,7 @@
       <a href="../web-search/">Free Web Search</a>
     </aside>
 
-    <article class="docs-content">
+    <article class="docs-content" id="main-content">
       <h1>ORVIX Install Guide – Linux, Windows, Android</h1>
       <p>
         ORVIX ships as verified prebuilt binaries for Linux x86_64, Windows x86_64, and Android ARM64 (Termux/ADB). You do not need a Rust toolchain, Node.js, Chromium, or MSYS2 to install and run the browser. Every installer downloads the latest release manifest and checks the binary digest with SHA-256 before activating it.
@@ -236,6 +239,6 @@ orvix get https://example.org</pre>
     </div>
   </footer>
 
-  <script src="../assets/app.js?v=4"></script>
+  <script src="../assets/app.js?v=5"></script>
 </body>
 </html>
