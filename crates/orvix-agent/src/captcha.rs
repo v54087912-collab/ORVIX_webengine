@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use orvix_dom::{Document, NodeKind};
-use orvix_net::{percent_encode, HttpClient};
+use orvix_net::{percent_encode, HttpClient, ProxyConfig, ProxyKind};
 
 use crate::json::{parse_json, stringify, JsonValue};
 use crate::session::{AgentError, BrowserSession};
@@ -322,20 +322,26 @@ fn json_http_post(
     })
 }
 
-fn solve_capsolver(
-    client: &mut HttpClient,
-    cfg: &CaptchaConfig,
+/// Build the CapSolver task object, switching from `*ProxyLess` to proxy-bound task types
+/// and forwarding the same proxy used for page navigation when configured.
+fn build_capsolver_task(
     det: &CaptchaDetection,
     sitekey: &str,
-) -> Result<String, AgentError> {
-    let task_type = match det.kind {
-        CaptchaKind::RecaptchaV2 => "ReCaptchaV2TaskProxyLess",
-        CaptchaKind::RecaptchaV3 => "ReCaptchaV3TaskProxyLess",
-        CaptchaKind::HCaptcha => "HCaptchaTaskProxyLess",
-        CaptchaKind::Turnstile => "AntiTurnstileTaskProxyLess",
-        other => {
+    proxy: Option<&ProxyConfig>,
+) -> Result<JsonValue, AgentError> {
+    let proxy_less = proxy.is_none();
+    let task_type = match (det.kind, proxy_less) {
+        (CaptchaKind::RecaptchaV2, true) => "ReCaptchaV2TaskProxyLess",
+        (CaptchaKind::RecaptchaV2, false) => "ReCaptchaV2Task",
+        (CaptchaKind::RecaptchaV3, true) => "ReCaptchaV3TaskProxyLess",
+        (CaptchaKind::RecaptchaV3, false) => "ReCaptchaV3Task",
+        (CaptchaKind::HCaptcha, true) => "HCaptchaTaskProxyLess",
+        (CaptchaKind::HCaptcha, false) => "HCaptchaTask",
+        (CaptchaKind::Turnstile, true) => "AntiTurnstileTaskProxyLess",
+        (CaptchaKind::Turnstile, false) => "AntiTurnstileTask",
+        (other, _) => {
             return Err(AgentError::InvalidInput(format!(
-                "captcha kind '{}' is not supported by CapSolver without a proxy; use a supported kind or pass a manual 'token'",
+                "captcha kind '{}' is not supported by CapSolver; use a supported kind or pass a manual 'token'",
                 other.as_str()
             )));
         }
@@ -348,9 +354,37 @@ fn solve_capsolver(
     if det.kind == CaptchaKind::RecaptchaV3 {
         task_fields.push(("pageAction", JsonValue::string("verify")));
     }
+    if let Some(p) = proxy {
+        task_fields.push((
+            "proxyType",
+            JsonValue::string(match p.kind {
+                ProxyKind::Http => "http",
+                ProxyKind::Socks5 => "socks5",
+            }),
+        ));
+        task_fields.push(("proxyAddress", JsonValue::string(&p.host)));
+        task_fields.push(("proxyPort", JsonValue::Number(p.port as f64)));
+        if let Some(ref user) = p.username {
+            task_fields.push(("proxyLogin", JsonValue::string(user)));
+        }
+        if let Some(ref pass) = p.password {
+            task_fields.push(("proxyPassword", JsonValue::string(pass)));
+        }
+    }
+    Ok(JsonValue::object(task_fields))
+}
+
+fn solve_capsolver(
+    client: &mut HttpClient,
+    cfg: &CaptchaConfig,
+    det: &CaptchaDetection,
+    sitekey: &str,
+    proxy: Option<&ProxyConfig>,
+) -> Result<String, AgentError> {
+    let task_fields = build_capsolver_task(det, sitekey, proxy)?;
     let create_payload = JsonValue::object(vec![
         ("clientKey", JsonValue::string(&cfg.api_key)),
-        ("task", JsonValue::object(task_fields)),
+        ("task", task_fields),
     ]);
     let created = json_http_post(client, "https://api.capsolver.com/createTask", &create_payload)?;
     if created.get_i64("errorId").unwrap_or(0) != 0 {
@@ -418,12 +452,12 @@ fn solve_capsolver(
     }
 }
 
-fn solve_twocaptcha(
-    client: &mut HttpClient,
+fn build_twocaptcha_fields(
     cfg: &CaptchaConfig,
     det: &CaptchaDetection,
     sitekey: &str,
-) -> Result<String, AgentError> {
+    proxy: Option<&ProxyConfig>,
+) -> Result<Vec<(String, String)>, AgentError> {
     let method = match det.kind {
         CaptchaKind::RecaptchaV2 | CaptchaKind::RecaptchaV3 => "userrecaptcha",
         CaptchaKind::HCaptcha => "hcaptcha",
@@ -450,6 +484,28 @@ fn solve_twocaptcha(
         fields.push(("version".to_string(), "v3".to_string()));
         fields.push(("action".to_string(), "verify".to_string()));
     }
+    if let Some(p) = proxy {
+        fields.push((
+            "proxytype".to_string(),
+            match p.kind {
+                ProxyKind::Http => "HTTP".to_string(),
+                ProxyKind::Socks5 => "SOCKS5".to_string(),
+            },
+        ));
+        fields.push(("proxy".to_string(), p.host_port_with_auth()));
+        fields.push(("proxyport".to_string(), p.port.to_string()));
+    }
+    Ok(fields)
+}
+
+fn solve_twocaptcha(
+    client: &mut HttpClient,
+    cfg: &CaptchaConfig,
+    det: &CaptchaDetection,
+    sitekey: &str,
+    proxy: Option<&ProxyConfig>,
+) -> Result<String, AgentError> {
+    let fields = build_twocaptcha_fields(cfg, det, sitekey, proxy)?;
     let create_resp = client.post_form("https://2captcha.com/in.php", &fields)?;
     let create_text = create_resp.text();
     let created = parse_json(&create_text).map_err(|e| {
@@ -646,10 +702,17 @@ pub fn solve_in_session(
         } else {
             provider.clone()
         };
+        // Solver API calls use a separate client with no site cookies and no site proxy;
+        // only the task payload carries the navigation proxy for IP-matched solving.
+        let proxy = session.client.proxy().cloned();
+        let mut solver_client = HttpClient::new(session.client.policy.clone());
+        solver_client.set_proxy(None);
         let token = match provider.as_str() {
-            "" | "capsolver" => solve_capsolver(&mut session.client, &cfg, &det, &sitekey)?,
+            "" | "capsolver" => {
+                solve_capsolver(&mut solver_client, &cfg, &det, &sitekey, proxy.as_ref())?
+            }
             "2captcha" | "twocaptcha" => {
-                solve_twocaptcha(&mut session.client, &cfg, &det, &sitekey)?
+                solve_twocaptcha(&mut solver_client, &cfg, &det, &sitekey, proxy.as_ref())?
             }
             other => {
                 return Err(AgentError::InvalidInput(format!(
@@ -740,5 +803,98 @@ mod tests {
         assert_eq!(CaptchaKind::parse("hCaptcha"), Some(CaptchaKind::HCaptcha));
         assert_eq!(CaptchaKind::parse("cf-turnstile"), Some(CaptchaKind::Turnstile));
         assert_eq!(CaptchaKind::parse("none"), None);
+    }
+
+    fn sample_detection(kind: CaptchaKind) -> CaptchaDetection {
+        CaptchaDetection {
+            kind,
+            sitekey: Some("SITE_KEY".to_string()),
+            page_url: "https://example.org/login".to_string(),
+            reason: "test".to_string(),
+            callback: None,
+        }
+    }
+
+    #[test]
+    fn capsolver_task_uses_proxy_bound_types_and_proxy_fields() {
+        let proxy = ProxyConfig::parse("http://user:s3cret@proxy.example:8080").unwrap();
+        let task = build_capsolver_task(
+            &sample_detection(CaptchaKind::RecaptchaV2),
+            "SITE_KEY",
+            Some(&proxy),
+        )
+        .unwrap();
+        assert_eq!(task.get_str("type"), Some("ReCaptchaV2Task"));
+        assert_eq!(task.get_str("proxyType"), Some("http"));
+        assert_eq!(task.get_str("proxyAddress"), Some("proxy.example"));
+        assert_eq!(task.get_i64("proxyPort"), Some(8080));
+        assert_eq!(task.get_str("proxyLogin"), Some("user"));
+        assert_eq!(task.get_str("proxyPassword"), Some("s3cret"));
+
+        let hcap = build_capsolver_task(
+            &sample_detection(CaptchaKind::HCaptcha),
+            "SITE_KEY",
+            Some(&proxy),
+        )
+        .unwrap();
+        assert_eq!(hcap.get_str("type"), Some("HCaptchaTask"));
+
+        let turn = build_capsolver_task(
+            &sample_detection(CaptchaKind::Turnstile),
+            "SITE_KEY",
+            Some(&proxy),
+        )
+        .unwrap();
+        assert_eq!(turn.get_str("type"), Some("AntiTurnstileTask"));
+
+        let proxyless = build_capsolver_task(
+            &sample_detection(CaptchaKind::RecaptchaV3),
+            "SITE_KEY",
+            None,
+        )
+        .unwrap();
+        assert_eq!(proxyless.get_str("type"), Some("ReCaptchaV3TaskProxyLess"));
+        assert!(proxyless.get("proxyAddress").is_none());
+        assert_eq!(proxyless.get_str("pageAction"), Some("verify"));
+
+        let socks = ProxyConfig::parse("socks5://user:pass@proxy.example:1080").unwrap();
+        let task = build_capsolver_task(
+            &sample_detection(CaptchaKind::RecaptchaV3),
+            "SITE_KEY",
+            Some(&socks),
+        )
+        .unwrap();
+        assert_eq!(task.get_str("type"), Some("ReCaptchaV3Task"));
+        assert_eq!(task.get_str("proxyType"), Some("socks5"));
+
+        let unsupported = build_capsolver_task(
+            &sample_detection(CaptchaKind::Image),
+            "SITE_KEY",
+            Some(&proxy),
+        );
+        assert!(unsupported.is_err());
+    }
+
+    #[test]
+    fn twocaptcha_fields_include_proxy_when_configured() {
+        let cfg = CaptchaConfig::new("2captcha", "api-key", false);
+        let det = sample_detection(CaptchaKind::HCaptcha);
+        let fields = build_twocaptcha_fields(&cfg, &det, "SITE_KEY", None).unwrap();
+        let map = |fields: &[(String, String)], key: &str| {
+            fields
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(map(&fields, "key").as_deref(), Some("api-key"));
+        assert_eq!(map(&fields, "method").as_deref(), Some("hcaptcha"));
+        assert_eq!(map(&fields, "sitekey").as_deref(), Some("SITE_KEY"));
+        assert!(map(&fields, "proxy").is_none());
+
+        let proxy = ProxyConfig::parse("socks5://user:pass@proxy.example:1080").unwrap();
+        let fields = build_twocaptcha_fields(&cfg, &det, "SITE_KEY", Some(&proxy)).unwrap();
+        assert_eq!(map(&fields, "proxy").as_deref(), Some("user:pass@proxy.example:1080"));
+        assert_eq!(map(&fields, "proxytype").as_deref(), Some("SOCKS5"));
+        assert_eq!(map(&fields, "proxyport").as_deref(), Some("1080"));
     }
 }

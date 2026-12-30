@@ -12,6 +12,7 @@ pub enum NetError {
     Io(io::Error),
     InvalidUrl(String),
     Http(String),
+    Proxy(String),
 }
 
 impl fmt::Display for NetError {
@@ -28,6 +29,7 @@ impl fmt::Display for NetError {
             NetError::Io(err) => write!(f, "I/O error: {}", err),
             NetError::InvalidUrl(msg) => write!(f, "invalid URL: {}", msg),
             NetError::Http(msg) => write!(f, "HTTP protocol error: {}", msg),
+            NetError::Proxy(msg) => write!(f, "proxy error: {}", msg),
         }
     }
 }

@@ -98,6 +98,10 @@ pub struct Options {
     pub delay_jitter_ms: u64,
     /// Optional persistent Netscape cookie-jar path.
     pub cookie_jar: Option<String>,
+    /// Optional forward proxy URL (`http://` CONNECT or `socks5://`).
+    pub proxy: Option<String>,
+    /// Minimum per-host delay between requests in milliseconds (0 = off; Retry-After still honored).
+    pub rate_limit_ms: u64,
     /// CAPTCHA solver provider ("capsolver" or "2captcha").
     pub captcha_provider: Option<String>,
     /// CAPTCHA solver API key (or env CAPSOLVER_API_KEY / ORVIX_CAPTCHA_KEY).
@@ -161,6 +165,8 @@ impl Options {
             delay_ms: 0,
             delay_jitter_ms: 0,
             cookie_jar: None,
+            proxy: None,
+            rate_limit_ms: 0,
             captcha_provider: None,
             captcha_key: None,
             auto_captcha: false,
@@ -366,6 +372,25 @@ where
                     return Err("--cookie-jar path must not be empty".to_string());
                 }
                 opts.cookie_jar = Some(val.clone());
+                i += 1;
+            }
+            "--proxy" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--proxy requires a proxy URL".to_string())?;
+                orvix_net::ProxyConfig::parse(val)
+                    .map_err(|e| format!("invalid --proxy '{}': {}", val, e))?;
+                opts.proxy = Some(val.trim().to_string());
+                i += 1;
+            }
+            "--rate-limit-ms" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--rate-limit-ms requires milliseconds".to_string())?;
+                let ms: u64 = val
+                    .parse()
+                    .map_err(|_| format!("invalid --rate-limit-ms value '{}'", val))?;
+                opts.rate_limit_ms = ms;
                 i += 1;
             }
             "--auto-captcha" => opts.auto_captcha = true,
@@ -790,6 +815,17 @@ where
                                 return Err("--cookie-jar path must not be empty".to_string());
                             }
                             opts.cookie_jar = Some(v.to_string());
+                        }
+                        "--proxy" => {
+                            orvix_net::ProxyConfig::parse(v)
+                                .map_err(|e| format!("invalid --proxy '{}': {}", v, e))?;
+                            opts.proxy = Some(v.trim().to_string());
+                        }
+                        "--rate-limit-ms" => {
+                            let ms: u64 = v.parse().map_err(|_| {
+                                format!("invalid --rate-limit-ms value '{}'", v)
+                            })?;
+                            opts.rate_limit_ms = ms;
                         }
                         "--auto-captcha" if v.eq_ignore_ascii_case("true") => {
                             opts.auto_captcha = true;
@@ -1242,7 +1278,9 @@ MODES:
   --retries <N>            Retry failed fetches with exponential backoff (0..=10, default 0)
   --delay-ms <ms>          Polite per-worker delay between page fetches (default: 0)
   --delay-jitter-ms <ms>   Add random 0..ms jitter on top of --delay-ms (default: 0)
-  --cookie-jar <path>      Persist cookies between runs (Netscape cookies.txt format)
+  --cookie-jar <path>      Persist cookies between runs (Netscape cookies.txt format, chmod 0600)
+  --proxy <url>            Route traffic through http:// (CONNECT) or socks5://[user:pass@]host:port
+  --rate-limit-ms <ms>     Minimum delay per host; shared across workers (429/Retry-After adaptive)
   --auto-captcha           Automatically solve detected CAPTCHAs when a solver key is set
   --captcha-provider <p>   CAPTCHA provider: capsolver (default) or 2captcha
   --captcha-key <key>      Solver API key (or env CAPSOLVER_API_KEY / ORVIX_CAPTCHA_KEY)
@@ -2058,5 +2096,44 @@ mod tests {
         assert!(parse_args(["get", "https://x", "--cookie-jar"]).is_err());
         assert!(parse_args(["get", "https://x", "--captcha-key"]).is_err());
         assert!(parse_args(["get", "https://x", "--delay-jitter-ms", "bad"]).is_err());
+    }
+
+    #[test]
+    fn parse_proxy_and_rate_limit_flags() {
+        let cfg = parse_args([
+            "get",
+            "--proxy",
+            "http://user:pass@proxy.example:8080",
+            "--rate-limit-ms",
+            "250",
+            "https://example.org",
+        ])
+        .unwrap();
+        assert_eq!(
+            cfg.options.proxy.as_deref(),
+            Some("http://user:pass@proxy.example:8080")
+        );
+        assert_eq!(cfg.options.rate_limit_ms, 250);
+
+        let eq = parse_args([
+            "crawl",
+            "https://example.org",
+            "--proxy=socks5://proxy.example:1080",
+            "--rate-limit-ms=1000",
+        ])
+        .unwrap();
+        assert_eq!(
+            eq.options.proxy.as_deref(),
+            Some("socks5://proxy.example:1080")
+        );
+        assert_eq!(eq.options.rate_limit_ms, 1000);
+
+        assert!(parse_args(["get", "https://x", "--proxy", "https://proxy.example:443"]).is_err());
+        assert!(parse_args(["get", "https://x", "--proxy=https://proxy.example:443"]).is_err());
+        assert!(parse_args(["get", "https://x", "--proxy", "ftp://proxy.example:21"]).is_err());
+        assert!(parse_args(["get", "https://x", "--proxy"]).is_err());
+        assert!(parse_args(["get", "https://x", "--rate-limit-ms", "bad"]).is_err());
+        assert!(parse_args(["get", "https://x", "--rate-limit-ms=-5"]).is_err());
+        assert!(parse_args(["get", "https://x", "--rate-limit-ms"]).is_err());
     }
 }

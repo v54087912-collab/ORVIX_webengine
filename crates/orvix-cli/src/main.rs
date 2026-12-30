@@ -89,6 +89,17 @@ fn build_session_full(
     cfg.js_memory_max_mb = opts.js_mem_max_mb.max(opts.js_mem_mb);
     cfg.js_timeout_ms = opts.js_timeout_ms;
     cfg.cookie_jar_path = opts.cookie_jar.clone();
+    cfg.rate_limit_ms = opts.rate_limit_ms;
+    let proxy_raw = opts
+        .proxy
+        .clone()
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| env::var("ORVIX_PROXY").ok().filter(|p| !p.trim().is_empty()));
+    if let Some(raw) = proxy_raw {
+        let parsed = orvix_agent::ProxyConfig::parse(&raw)
+            .map_err(|e| format!("invalid proxy configuration '{}': {}", raw, e))?;
+        cfg.proxy = Some(parsed);
+    }
     let captcha_key = opts
         .captcha_key
         .clone()
@@ -894,6 +905,11 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
     let shared_dns = orvix_agent::SharedDnsCache::default();
     let shared_css = BrowserSession::new_shared_stylesheet_cache();
     let shared_pool = orvix_agent::SharedConnPool::default();
+    let shared_cookies = orvix_agent::CookieJar::new();
+    if let Some(ref path) = opts.cookie_jar {
+        let _ = shared_cookies.load_file(path);
+    }
+    let shared_rate = Arc::new(orvix_agent::RateLimiter::new(opts.rate_limit_ms));
     let block_counts: Option<SharedBlockCounts> = opts
         .dedup_blocks
         .then(|| Arc::new(Mutex::new(HashMap::new())));
@@ -908,6 +924,8 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
             let dns = Arc::clone(&shared_dns);
             let css = Arc::clone(&shared_css);
             let pool = shared_pool.clone();
+            let cookies = shared_cookies.clone();
+            let rate = Arc::clone(&shared_rate);
             let blocks = block_counts.clone();
             let stdout = &stdout;
             handles.push(scope.spawn(move || {
@@ -915,6 +933,8 @@ fn crawl_site(opts: &Options, seed_url: &str, format: args::DumpFormat) -> Resul
                 let mut js_fallback: Option<BrowserSession> = None;
                 session.set_shared_caches(dns, css);
                 session.set_shared_conn_pool(pool);
+                session.set_shared_cookie_jar(cookies);
+                session.set_shared_rate_limiter(rate);
                 loop {
                     let (url, depth) = {
                         let (lock, cvar) = &*state;
@@ -1135,6 +1155,11 @@ fn dump_batch(
     let shared_dns = orvix_agent::SharedDnsCache::default();
     let shared_css = BrowserSession::new_shared_stylesheet_cache();
     let shared_pool = orvix_agent::SharedConnPool::default();
+    let shared_cookies = orvix_agent::CookieJar::new();
+    if let Some(ref path) = opts.cookie_jar {
+        let _ = shared_cookies.load_file(path);
+    }
+    let shared_rate = Arc::new(orvix_agent::RateLimiter::new(opts.rate_limit_ms));
     let stdout = Mutex::new(io::stdout());
 
     std::thread::scope(|scope| {
@@ -1144,6 +1169,8 @@ fn dump_batch(
             let dns = Arc::clone(&shared_dns);
             let css = Arc::clone(&shared_css);
             let pool = shared_pool.clone();
+            let cookies = shared_cookies.clone();
+            let rate = Arc::clone(&shared_rate);
             let blocks = block_counts.clone();
             let next_idx = &next_idx;
             let done_count = &done_count;
@@ -1155,6 +1182,8 @@ fn dump_batch(
                 let mut js_fallback: Option<BrowserSession> = None;
                 session.set_shared_caches(dns, css);
                 session.set_shared_conn_pool(pool);
+                session.set_shared_cookie_jar(cookies);
+                session.set_shared_rate_limiter(rate);
                 loop {
                     let idx = next_idx.fetch_add(1, Ordering::Relaxed);
                     if idx >= urls.len() {

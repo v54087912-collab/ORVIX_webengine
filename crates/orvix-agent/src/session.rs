@@ -20,8 +20,8 @@ use orvix_layout::layout_document;
 #[cfg(feature = "visual")]
 use orvix_layout::{decode_image_bytes, layout_document_with_images, ImageStore};
 use orvix_net::{
-    decode_text, encode_form, HttpClient, NetError, PrivacyPolicy, Response, RuntimeProfile,
-    SharedConnPool, SharedDnsCache,
+    decode_text, encode_form, CookieJar, HttpClient, NetError, PrivacyPolicy, ProxyConfig,
+    ResourceKind, Response, RuntimeProfile, SharedConnPool, SharedDnsCache, SharedRateLimiter,
 };
 
 use crate::captcha::{CaptchaConfig, CaptchaDetection};
@@ -149,6 +149,10 @@ pub struct SessionConfig {
     pub js_timeout_ms: u64,
     /// Optional persistent Netscape-format cookie jar file (loaded on start, saved after navigations).
     pub cookie_jar_path: Option<String>,
+    /// Optional forward proxy (`http://` CONNECT or `socks5://`).
+    pub proxy: Option<ProxyConfig>,
+    /// Minimum delay between requests to the same host (0 = unlimited; Retry-After still honored).
+    pub rate_limit_ms: u64,
     /// Optional CAPTCHA solver configuration (opt-in; without it manual tokens still work).
     pub captcha: Option<CaptchaConfig>,
 }
@@ -183,6 +187,8 @@ impl Default for SessionConfig {
             js_memory_max_mb: DEFAULT_JS_MEM_MAX_MB,
             js_timeout_ms: DEFAULT_JS_TIMEOUT_MS,
             cookie_jar_path: None,
+            proxy: None,
+            rate_limit_ms: 0,
             captcha: None,
         }
     }
@@ -219,6 +225,8 @@ impl SessionConfig {
             js_memory_max_mb: DEFAULT_JS_MEM_MAX_MB,
             js_timeout_ms: DEFAULT_JS_TIMEOUT_MS,
             cookie_jar_path: None,
+            proxy: None,
+            rate_limit_ms: 0,
             captcha: None,
         }
     }
@@ -238,6 +246,8 @@ impl SessionConfig {
             timeout_secs: self.timeout_secs,
             user_agent: self.user_agent.clone(),
             custom_blocked_domains: self.custom_blocked_domains.clone(),
+            proxy: self.proxy.clone(),
+            rate_limit_ms: self.rate_limit_ms,
         }
     }
 }
@@ -612,7 +622,7 @@ impl BrowserSession {
         let cookie_jar_path = config.cookie_jar_path.clone();
         let captcha = config.captcha.clone();
         let client = HttpClient::new(config.to_privacy_policy());
-        let mut session = Self {
+        let session = Self {
             client,
             js: None,
             history: Vec::new(),
@@ -871,6 +881,26 @@ impl BrowserSession {
     /// Attach a shared HTTP/1.1 keep-alive connection pool across parallel workers.
     pub fn set_shared_conn_pool(&mut self, pool: SharedConnPool) {
         self.client.set_shared_conn_pool(pool);
+    }
+
+    /// Share a synchronized cookie jar with other sessions/workers.
+    pub fn set_shared_cookie_jar(&mut self, jar: CookieJar) {
+        self.client.set_shared_cookie_jar(jar);
+    }
+
+    /// Clone a handle to this session's cookie jar (clones share the same store).
+    pub fn cookie_jar(&self) -> CookieJar {
+        self.client.cookie_jar()
+    }
+
+    /// Attach a shared per-host rate limiter across parallel workers.
+    pub fn set_shared_rate_limiter(&mut self, limiter: SharedRateLimiter) {
+        self.client.set_shared_rate_limiter(limiter);
+    }
+
+    /// Clone a handle to this session's rate limiter.
+    pub fn rate_limiter(&self) -> SharedRateLimiter {
+        self.client.rate_limiter()
     }
 
     pub fn with_defaults() -> Self {
@@ -2050,7 +2080,11 @@ impl BrowserSession {
                 continue;
             }
             let resolved = resolve_url(&base_url, src);
-            match self.client.fetch_subresource(&resolved, Some(&base_url)) {
+            match self.client.fetch_subresource_kind(
+                &resolved,
+                Some(&base_url),
+                ResourceKind::Image,
+            ) {
                 Ok(resp) if (200..300).contains(&resp.status) => {
                     if let Some(decoded) = decode_image_bytes(&resp.body) {
                         store.insert(
@@ -2137,7 +2171,11 @@ impl BrowserSession {
 
         if to_fetch.len() == 1 {
             let (idx, resolved) = to_fetch.remove(0);
-            match self.client.fetch_subresource(&resolved, Some(base_url)) {
+            match self.client.fetch_subresource_kind(
+                &resolved,
+                Some(base_url),
+                ResourceKind::Style,
+            ) {
                 Ok(resp)
                     if (200..300).contains(&resp.status)
                         && resp.body.len() <= MAX_STYLESHEET_BYTES =>
@@ -2168,6 +2206,9 @@ impl BrowserSession {
             let workers = to_fetch.len().min(4);
             let next_i = std::sync::atomic::AtomicUsize::new(0);
             let dns = self.client.dns_cache();
+            let pool = self.client.conn_pool();
+            let cookies = self.client.cookie_jar();
+            let rate_limiter = self.client.rate_limiter();
             let policy = self.client.policy.clone();
             let fetched: Mutex<Vec<(usize, String, Option<String>)>> = Mutex::new(Vec::new());
             let worker_stats: Mutex<Vec<(orvix_net::PrivacyStats, usize)>> =
@@ -2179,17 +2220,27 @@ impl BrowserSession {
             std::thread::scope(|scope| {
                 for _ in 0..workers {
                     let dns = Arc::clone(&dns);
+                    let pool = pool.clone();
+                    let cookies = cookies.clone();
+                    let rate_limiter = Arc::clone(&rate_limiter);
                     let policy = policy.clone();
                     scope.spawn(move || {
                         let mut client = HttpClient::new(policy);
                         client.set_shared_dns_cache(dns);
+                        client.set_shared_conn_pool(pool);
+                        client.set_shared_cookie_jar(cookies);
+                        client.set_shared_rate_limiter(rate_limiter);
                         loop {
                             let i = next_i_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             if i >= to_fetch_ref.len() {
                                 break;
                             }
                             let (idx, ref resolved) = to_fetch_ref[i];
-                            let body = match client.fetch_subresource(resolved, Some(base_url)) {
+                            let body = match client.fetch_subresource_kind(
+                                resolved,
+                                Some(base_url),
+                                ResourceKind::Style,
+                            ) {
                                 Ok(resp)
                                     if (200..300).contains(&resp.status)
                                         && resp.body.len() <= MAX_STYLESHEET_BYTES =>

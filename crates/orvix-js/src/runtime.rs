@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use orvix_dom::{CompiledStylesheet, Document, NodeId, NodeKind};
-use orvix_net::{HttpClient, NetError, Url};
+use orvix_net::{HttpClient, NetError, ResourceKind, Url};
 
 use crate::ffi::{
     bw_call, bw_compile_module, bw_eval, bw_eval_compiled, bw_eval_flag_global,
@@ -637,7 +637,7 @@ impl JsRuntime {
         } else {
             Some(base_url)
         };
-        match client.fetch_subresource(&resolved, referer) {
+        match client.fetch_subresource_kind(&resolved, referer, ResourceKind::Script) {
             Ok(resp) => {
                 if resp.body.len() > self.config.max_script_bytes {
                     self.stats.scripts_blocked += 1;
@@ -984,7 +984,7 @@ extern "C" fn module_loader(
         } else {
             Some(state.base_url.as_str())
         };
-        let source = match client.fetch_subresource(name, referer) {
+        let source = match client.fetch_subresource_kind(name, referer, ResourceKind::Script) {
             Ok(resp) => {
                 if resp.body.len() > state.max_script_bytes {
                     let msg = safe_cstring(&format!(

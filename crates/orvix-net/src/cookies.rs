@@ -1,5 +1,8 @@
 use std::fs;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{NetError, Result};
@@ -25,35 +28,47 @@ pub struct Cookie {
     pub same_site: SameSite,
 }
 
-/// Strictly in-memory, per-session cookie jar. Never writes to disk.
+#[derive(Debug, Default)]
+struct CookieJarInner {
+    cookies: Mutex<Vec<Cookie>>,
+    persist_lock: Mutex<()>,
+}
+
+/// Thread-safe cookie jar. Clones share the same underlying cookie store, so
+/// parallel crawl workers can share a synchronized jar (and persistence lock).
 #[derive(Debug, Default, Clone)]
 pub struct CookieJar {
-    cookies: Vec<Cookie>,
+    inner: Arc<CookieJarInner>,
 }
 
 impl CookieJar {
     pub fn new() -> Self {
-        Self {
-            cookies: Vec::new(),
-        }
+        Self::default()
     }
 
-    pub fn clear(&mut self) {
-        self.cookies.clear();
+    fn lock_cookies(&self) -> MutexGuard<'_, Vec<Cookie>> {
+        self.inner
+            .cookies
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn clear(&self) {
+        self.lock_cookies().clear();
     }
 
     pub fn len(&self) -> usize {
-        self.cookies.len()
+        self.lock_cookies().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.cookies.is_empty()
+        self.lock_cookies().is_empty()
     }
 
     /// Process a single `Set-Cookie` header value.
     /// Returns `true` if accepted (or deleted), `false` if rejected (e.g. third-party or invalid domain).
     pub fn set_cookie(
-        &mut self,
+        &self,
         header_value: &str,
         request_url: &Url,
         top_level_host: &str,
@@ -70,7 +85,7 @@ impl CookieJar {
     }
 
     pub fn set_cookie_at(
-        &mut self,
+        &self,
         header_value: &str,
         request_url: &Url,
         top_level_host: &str,
@@ -167,8 +182,9 @@ impl CookieJar {
             None => expires_unix,
         };
 
+        let mut cookies = self.lock_cookies();
         // Remove any matching existing cookie.
-        self.cookies
+        cookies
             .retain(|c| !(c.name == name && c.domain == domain && c.path == path));
 
         if let Some(exp) = final_expires {
@@ -178,11 +194,11 @@ impl CookieJar {
         }
 
         // Bound total cookies to keep memory footprint tiny.
-        if self.cookies.len() >= 1024 {
-            self.cookies.remove(0);
+        if cookies.len() >= 1024 {
+            cookies.remove(0);
         }
 
-        self.cookies.push(Cookie {
+        cookies.push(Cookie {
             name,
             value,
             domain,
@@ -198,7 +214,7 @@ impl CookieJar {
 
     /// Build the `Cookie` request header for `url`, or `None` if no cookies match.
     pub fn cookie_header_for(
-        &mut self,
+        &self,
         url: &Url,
         top_level_host: &str,
         is_top_level_nav: bool,
@@ -209,15 +225,15 @@ impl CookieJar {
     }
 
     pub fn cookie_header_for_at(
-        &mut self,
+        &self,
         url: &Url,
         top_level_host: &str,
         is_top_level_nav: bool,
         block_third_party: bool,
         now_unix: i64,
     ) -> Option<String> {
-        self.cookies
-            .retain(|c| c.expires_unix.map(|e| e > now_unix).unwrap_or(true));
+        let mut cookies = self.lock_cookies();
+        cookies.retain(|c| c.expires_unix.map(|e| e > now_unix).unwrap_or(true));
 
         let is_same_site =
             top_level_host.is_empty() || same_site(&url.host, top_level_host);
@@ -229,8 +245,7 @@ impl CookieJar {
         let host = url.host.to_ascii_lowercase();
         let req_path = &url.path;
 
-        let mut matching: Vec<&Cookie> = self
-            .cookies
+        let mut matching: Vec<&Cookie> = cookies
             .iter()
             .filter(|c| {
                 if c.secure && !is_https {
@@ -271,13 +286,13 @@ impl CookieJar {
         Some(header)
     }
 
-    pub fn cookies(&self) -> &[Cookie] {
-        &self.cookies
+    pub fn cookies(&self) -> Vec<Cookie> {
+        self.lock_cookies().clone()
     }
 
     /// Load persisted cookies from a Netscape `cookies.txt`-style file.
     /// Missing files are treated as an empty jar. Returns the number of cookies loaded.
-    pub fn load_file(&mut self, path: impl AsRef<Path>) -> Result<usize> {
+    pub fn load_file(&self, path: impl AsRef<Path>) -> Result<usize> {
         let content = match fs::read_to_string(path.as_ref()) {
             Ok(c) => c,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
@@ -285,6 +300,7 @@ impl CookieJar {
         };
         let now = current_unix_secs();
         let mut loaded = 0usize;
+        let mut cookies = self.lock_cookies();
         for raw_line in content.lines() {
             let mut line = raw_line.trim_end_matches('\r');
             if line.is_empty() {
@@ -339,12 +355,12 @@ impl CookieJar {
                 Some("none") => SameSite::None,
                 _ => SameSite::Lax,
             };
-            self.cookies
+            cookies
                 .retain(|c| !(c.name == name && c.domain == domain && c.path == path));
-            if self.cookies.len() >= 1024 {
-                self.cookies.remove(0);
+            if cookies.len() >= 1024 {
+                cookies.remove(0);
             }
-            self.cookies.push(Cookie {
+            cookies.push(Cookie {
                 name,
                 value,
                 domain,
@@ -361,7 +377,8 @@ impl CookieJar {
     }
 
     /// Persist the current jar to a Netscape `cookies.txt`-style file (atomic temp + rename).
-    /// Returns the number of cookies written.
+    /// Returns the number of cookies written. Concurrent saves are serialized and the
+    /// file is created with owner-only (0600) permissions on Unix.
     pub fn save_file(&self, path: impl AsRef<Path>) -> Result<usize> {
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
@@ -369,10 +386,16 @@ impl CookieJar {
                 let _ = fs::create_dir_all(parent);
             }
         }
+        let _persist_guard = self
+            .inner
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let cookies = self.lock_cookies().clone();
         let now = current_unix_secs();
         let mut out = String::from("# Netscape HTTP Cookie File\n# Generated by ORVIX.\n\n");
         let mut count = 0usize;
-        for c in &self.cookies {
+        for c in &cookies {
             if c.expires_unix.map(|e| e <= now).unwrap_or(false) {
                 continue;
             }
@@ -412,16 +435,48 @@ impl CookieJar {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        fs::write(&tmp, out.as_bytes()).map_err(NetError::Io)?;
+        write_private_file(&tmp, out.as_bytes())?;
         match fs::rename(&tmp, path) {
-            Ok(()) => {}
+            Ok(()) => {
+                set_private_permissions(path);
+            }
             Err(_) => {
-                let write_res = fs::write(path, out.as_bytes()).map_err(NetError::Io);
+                let write_res = write_private_file(path, out.as_bytes());
                 let _ = fs::remove_file(&tmp);
                 write_res?;
             }
         }
         Ok(count)
+    }
+}
+
+fn write_private_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut opts = OpenOptions::new();
+        opts.write(true).create(true).truncate(true).mode(0o600);
+        let mut f = opts.open(path).map_err(NetError::Io)?;
+        f.write_all(bytes).map_err(NetError::Io)?;
+        f.flush().map_err(NetError::Io)?;
+        set_private_permissions(path);
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(path, bytes).map_err(NetError::Io)
+    }
+}
+
+fn set_private_permissions(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
     }
 }
 
@@ -467,7 +522,7 @@ fn domain_matches_host(host: &str, domain: &str) -> bool {
 
 /// Minimal HTTP-date parser supporting IMF-fixdate (`Wed, 21 Oct 2015 07:28:00 GMT`)
 /// and RFC 850 / asctime variants.
-fn parse_http_date(s: &str) -> Option<i64> {
+pub(crate) fn parse_http_date(s: &str) -> Option<i64> {
     let cleaned = s.trim();
     let tokens: Vec<&str> = cleaned
         .split(|c: char| c.is_ascii_whitespace() || c == ',' || c == '-')

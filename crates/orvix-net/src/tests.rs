@@ -1,15 +1,17 @@
 use std::fs;
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::client::HttpClient;
 use crate::cookies::{CookieJar, SameSite};
 use crate::decompress::{decode_content_encoding, test_support, ACCEPT_ENCODING};
 use crate::error::NetError;
 use crate::privacy::PrivacyPolicy;
-use crate::profile::{RuntimeProfile, COMPAT_USER_AGENT};
+use crate::profile::{ResourceKind, RuntimeProfile, COMPAT_USER_AGENT};
+use crate::proxy::{ProxyConfig, ProxyKind};
+use crate::rate_limit::{parse_retry_after, RateLimiter};
 use crate::url::{encode_form, percent_decode, percent_encode, same_site, Url};
 
 fn spawn_mock_server<F>(handler: F) -> (String, thread::JoinHandle<()>)
@@ -174,7 +176,7 @@ fn tracking_param_stripping() {
 
 #[test]
 fn cookie_jar_attributes_and_third_party_blocking() {
-    let mut jar = CookieJar::new();
+    let jar = CookieJar::new();
     let site = Url::parse("https://example.org/app/home").unwrap();
     let sub = Url::parse("https://sub.example.org/app/settings").unwrap();
     let third = Url::parse("https://tracker.other/pixel").unwrap();
@@ -870,7 +872,7 @@ fn cookie_jar_save_and_load_roundtrip() {
             .as_nanos()
     );
     let site = Url::parse("https://example.org/app").unwrap();
-    let mut jar = CookieJar::new();
+    let jar = CookieJar::new();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -891,17 +893,357 @@ fn cookie_jar_save_and_load_roundtrip() {
     ));
     assert_eq!(jar.save_file(&path).unwrap(), 2);
 
-    let mut loaded = CookieJar::new();
+    let loaded = CookieJar::new();
     assert_eq!(loaded.load_file(&path).unwrap(), 2);
     let header = loaded
         .cookie_header_for_at(&site, "example.org", true, true, now)
         .unwrap();
     assert!(header.contains("sid=abc123"), "header={}", header);
     assert!(header.contains("theme=dark"), "header={}", header);
-    let sid = loaded.cookies().iter().find(|c| c.name == "sid").unwrap();
+    let cookies = loaded.cookies();
+    let sid = cookies.iter().find(|c| c.name == "sid").unwrap();
     assert!(sid.http_only && sid.secure && sid.host_only);
-    let theme = loaded.cookies().iter().find(|c| c.name == "theme").unwrap();
+    let theme = cookies.iter().find(|c| c.name == "theme").unwrap();
     assert!(!theme.host_only && theme.domain == "example.org");
     assert_eq!(theme.same_site, SameSite::Strict);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "cookie file must be owner-only");
+    }
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn proxy_config_parsing_and_redaction() {
+    let p = ProxyConfig::parse("http://user:p%40ss@example.com:8080").unwrap();
+    assert_eq!(p.kind, ProxyKind::Http);
+    assert_eq!(p.host, "example.com");
+    assert_eq!(p.port, 8080);
+    assert_eq!(p.username.as_deref(), Some("user"));
+    assert_eq!(p.password.as_deref(), Some("p@ss"));
+    assert_eq!(p.to_string(), "http://example.com:8080");
+    assert!(p.proxy_url_with_auth().starts_with("http://user:p%40ss@"));
+    assert_eq!(p.host_port_with_auth(), "user:p@ss@example.com:8080");
+
+    let s = ProxyConfig::parse("socks5h://[::1]").unwrap();
+    assert_eq!(s.kind, ProxyKind::Socks5);
+    assert_eq!(s.host, "::1");
+    assert_eq!(s.port, 1080);
+    assert_eq!(s.host_port(), "[::1]:1080");
+
+    assert!(ProxyConfig::parse("https://proxy.example:443").is_err());
+    assert!(ProxyConfig::parse("ftp://proxy.example:21").is_err());
+    assert!(ProxyConfig::parse("http://proxy.example:0").is_err());
+    assert!(ProxyConfig::parse("http://").is_err());
+}
+
+#[test]
+fn resource_specific_subresource_headers() {
+    let (base, handle) = spawn_multi_mock_server(4, |i, req| {
+        let lower = req.to_ascii_lowercase();
+        match i {
+            0 => {
+                assert!(req.starts_with("GET /style.css HTTP/1.1\r\n"), "req={req}");
+                assert!(lower.contains("accept: text/css,*/*;q=0.1\r\n"), "req={req}");
+                assert!(lower.contains("sec-fetch-dest: style\r\n"), "req={req}");
+                assert!(lower.contains("sec-fetch-mode: no-cors\r\n"), "req={req}");
+                assert!(lower.contains("sec-fetch-site: same-origin\r\n"), "req={req}");
+                assert!(!lower.contains("upgrade-insecure-requests"), "req={req}");
+            }
+            1 => {
+                assert!(req.starts_with("GET /app.js HTTP/1.1\r\n"), "req={req}");
+                assert!(lower.contains("accept: */*\r\n"), "req={req}");
+                assert!(lower.contains("sec-fetch-dest: script\r\n"), "req={req}");
+            }
+            2 => {
+                assert!(req.starts_with("GET /pic.png HTTP/1.1\r\n"), "req={req}");
+                assert!(lower.contains("accept: image/avif,image/webp"), "req={req}");
+                assert!(lower.contains("sec-fetch-dest: image\r\n"), "req={req}");
+            }
+            _ => {
+                assert!(req.starts_with("GET /doc HTTP/1.1\r\n"), "req={req}");
+                assert!(lower.contains("accept: text/html,application/xhtml+xml"), "req={req}");
+                assert!(lower.contains("sec-fetch-mode: navigate\r\n"), "req={req}");
+                assert!(lower.contains("sec-fetch-dest: document\r\n"), "req={req}");
+                assert!(lower.contains("upgrade-insecure-requests: 1\r\n"), "req={req}");
+            }
+        }
+        http_response(
+            &[("Content-Type", "text/plain"), ("Connection", "close")],
+            b"ok",
+        )
+    });
+    let mut policy = PrivacyPolicy::for_profile(RuntimeProfile::Compat);
+    policy.https_only = false;
+    policy.allow_http = true;
+    let mut client = HttpClient::new(policy);
+    let page = format!("{base}/page");
+    client
+        .fetch_subresource_kind(&format!("{base}/style.css"), Some(&page), ResourceKind::Style)
+        .unwrap();
+    client
+        .fetch_subresource_kind(&format!("{base}/app.js"), Some(&page), ResourceKind::Script)
+        .unwrap();
+    client
+        .fetch_subresource_kind(&format!("{base}/pic.png"), Some(&page), ResourceKind::Image)
+        .unwrap();
+    client.get(&format!("{base}/doc")).unwrap();
+    handle.join().unwrap();
+}
+
+#[test]
+fn rate_limiter_spacing_retry_after_and_backoff() {
+    let limiter = RateLimiter::new(60);
+    let start = Instant::now();
+    limiter.acquire("example.com");
+    let other = Instant::now();
+    limiter.acquire("other.example");
+    assert!(
+        other.duration_since(start) < Duration::from_millis(40),
+        "different host must not wait"
+    );
+    limiter.acquire("example.com");
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed >= Duration::from_millis(50),
+        "same host should be spaced ~60ms, elapsed={elapsed:?}"
+    );
+
+    assert_eq!(parse_retry_after("2"), Some(Duration::from_secs(2)));
+    assert_eq!(parse_retry_after("0"), Some(Duration::from_secs(0)));
+    assert_eq!(
+        parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"),
+        Some(Duration::ZERO)
+    );
+    assert_eq!(parse_retry_after("garbage"), None);
+
+    let penalized = RateLimiter::new(0);
+    penalized.observe_response("host.test", 429, Some("1"));
+    let wait = penalized.wait_duration("host.test");
+    assert!(
+        wait > Duration::from_millis(850) && wait <= Duration::from_secs(1),
+        "Retry-After: 1 should block for ~1s, got {wait:?}"
+    );
+    // A successful response resets backoff level but does not shorten an active penalty.
+    penalized.observe_response("host.test", 200, None);
+    assert!(penalized.wait_duration("host.test") > Duration::from_millis(500));
+
+    let adaptive = RateLimiter::new(0);
+    adaptive.observe_response("busy.test", 503, None);
+    let first = adaptive.wait_duration("busy.test");
+    assert!(first > Duration::from_millis(300), "got {first:?}");
+}
+
+#[test]
+fn cookie_jar_clones_share_synchronized_store() {
+    let jar = CookieJar::new();
+    let mut handles = Vec::new();
+    for t in 0..4 {
+        let clone = jar.clone();
+        handles.push(thread::spawn(move || {
+            let host = format!("t{}.example.com", t);
+            let url = Url::parse(&format!("https://{}/", host)).unwrap();
+            for i in 0..50 {
+                clone.set_cookie_at(
+                    &format!("k{}={}", i, t),
+                    &url,
+                    &host,
+                    true,
+                    1_700_000_000,
+                );
+            }
+        }));
+    }
+    for h in handles {
+        h.join().unwrap();
+    }
+    assert_eq!(jar.len(), 200);
+    let url = Url::parse("https://t2.example.com/").unwrap();
+    let header = jar
+        .cookie_header_for_at(&url, "t2.example.com", true, true, 1_700_000_000)
+        .unwrap();
+    assert!(header.contains("k0=2"), "header={header}");
+}
+
+#[test]
+fn http_connect_proxy_tunnels_plain_http_with_auth() {
+    let target_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let target_addr = target_listener.local_addr().unwrap();
+    let target_handle = thread::spawn(move || {
+        let (mut sock, _) = target_listener.accept().unwrap();
+        let req = read_http_request(&mut sock);
+        assert!(req.starts_with("GET /via-proxy HTTP/1.1\r\n"), "req={req}");
+        let _ = sock.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nvia-proxy",
+        );
+    });
+
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let proxy_handle = thread::spawn(move || {
+        let (mut client_sock, _) = proxy_listener.accept().unwrap();
+        let mut headers = Vec::new();
+        let mut byte = [0u8; 1];
+        loop {
+            client_sock.read_exact(&mut byte).unwrap();
+            headers.push(byte[0]);
+            if headers.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&headers);
+        assert!(
+            text.starts_with(&format!(
+                "CONNECT 127.0.0.1:{} HTTP/1.1\r\n",
+                target_addr.port()
+            )),
+            "connect headers={text}"
+        );
+        assert!(
+            text.to_ascii_lowercase()
+                .contains("proxy-authorization: basic dxnlcjpwyxnz"),
+            "auth headers={text}"
+        );
+        client_sock
+            .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            .unwrap();
+        let req = read_http_request(&mut client_sock);
+        let mut upstream = TcpStream::connect(target_addr).unwrap();
+        upstream.write_all(req.as_bytes()).unwrap();
+        upstream.flush().unwrap();
+        let mut response = Vec::new();
+        upstream.read_to_end(&mut response).unwrap();
+        client_sock.write_all(&response).unwrap();
+    });
+
+    let mut policy = PrivacyPolicy::for_profile(RuntimeProfile::Compat);
+    policy.https_only = false;
+    policy.allow_http = true;
+    policy.proxy = Some(
+        ProxyConfig::parse(&format!(
+            "http://user:pass@{}:{}",
+            proxy_addr.ip(),
+            proxy_addr.port()
+        ))
+        .unwrap(),
+    );
+    let mut client = HttpClient::new(policy);
+    let resp = client
+        .get(&format!("http://127.0.0.1:{}/via-proxy", target_addr.port()))
+        .unwrap();
+    assert_eq!(resp.text(), "via-proxy");
+    proxy_handle.join().unwrap();
+    target_handle.join().unwrap();
+}
+
+#[test]
+fn socks5_proxy_tunnels_with_username_password_and_remote_dns() {
+    let target_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let target_addr = target_listener.local_addr().unwrap();
+    let target_handle = thread::spawn(move || {
+        let (mut sock, _) = target_listener.accept().unwrap();
+        let req = read_http_request(&mut sock);
+        assert!(req.starts_with("GET /via-socks HTTP/1.1\r\n"), "req={req}");
+        let _ = sock.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nvia-socks",
+        );
+    });
+
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let proxy_handle = thread::spawn(move || {
+        let (mut client_sock, _) = proxy_listener.accept().unwrap();
+        let mut greet = [0u8; 4];
+        client_sock.read_exact(&mut greet).unwrap();
+        assert_eq!(&greet, &[0x05, 0x02, 0x00, 0x02]);
+        client_sock.write_all(&[0x05, 0x02]).unwrap();
+
+        let mut ah = [0u8; 2];
+        client_sock.read_exact(&mut ah).unwrap();
+        assert_eq!(ah[0], 0x01);
+        let mut user = vec![0u8; ah[1] as usize];
+        client_sock.read_exact(&mut user).unwrap();
+        assert_eq!(&user, b"user");
+        let mut plen = [0u8; 1];
+        client_sock.read_exact(&mut plen).unwrap();
+        let mut pass = vec![0u8; plen[0] as usize];
+        client_sock.read_exact(&mut pass).unwrap();
+        assert_eq!(&pass, b"pass");
+        client_sock.write_all(&[0x01, 0x00]).unwrap();
+
+        let mut head = [0u8; 4];
+        client_sock.read_exact(&mut head).unwrap();
+        assert_eq!(head, [0x05, 0x01, 0x00, 0x03]);
+        let mut dlen = [0u8; 1];
+        client_sock.read_exact(&mut dlen).unwrap();
+        let mut domain = vec![0u8; dlen[0] as usize];
+        client_sock.read_exact(&mut domain).unwrap();
+        assert_eq!(&domain, b"localhost");
+        let mut port_bytes = [0u8; 2];
+        client_sock.read_exact(&mut port_bytes).unwrap();
+        let port = u16::from_be_bytes(port_bytes);
+
+        let mut upstream = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+        client_sock
+            .write_all(&[0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0])
+            .unwrap();
+        let req = read_http_request(&mut client_sock);
+        upstream.write_all(req.as_bytes()).unwrap();
+        upstream.flush().unwrap();
+        let mut response = Vec::new();
+        upstream.read_to_end(&mut response).unwrap();
+        client_sock.write_all(&response).unwrap();
+    });
+
+    let mut policy = PrivacyPolicy::for_profile(RuntimeProfile::Compat);
+    policy.https_only = false;
+    policy.allow_http = true;
+    policy.proxy = Some(
+        ProxyConfig::parse(&format!(
+            "socks5://user:pass@127.0.0.1:{}",
+            proxy_addr.port()
+        ))
+        .unwrap(),
+    );
+    let mut client = HttpClient::new(policy);
+    let resp = client
+        .get(&format!("http://localhost:{}/via-socks", target_addr.port()))
+        .unwrap();
+    assert_eq!(resp.text(), "via-socks");
+    proxy_handle.join().unwrap();
+    target_handle.join().unwrap();
+}
+
+#[test]
+fn http_proxy_rejection_reports_proxy_error() {
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let handle = thread::spawn(move || {
+        let (mut sock, _) = proxy_listener.accept().unwrap();
+        let mut headers = Vec::new();
+        let mut byte = [0u8; 1];
+        while sock.read_exact(&mut byte).is_ok() {
+            headers.push(byte[0]);
+            if headers.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+        let _ = sock.write_all(
+            b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n",
+        );
+    });
+    let mut policy = PrivacyPolicy::for_profile(RuntimeProfile::Compat);
+    policy.https_only = false;
+    policy.allow_http = true;
+    policy.proxy = Some(
+        ProxyConfig::parse(&format!("http://127.0.0.1:{}", proxy_addr.port())).unwrap(),
+    );
+    let mut client = HttpClient::new(policy);
+    let err = client.get("http://example.invalid/").unwrap_err();
+    handle.join().unwrap();
+    assert!(matches!(err, NetError::Proxy(_)), "got {err:?}");
+    assert!(err.to_string().contains("407"), "err={err}");
+}
+

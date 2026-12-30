@@ -22,11 +22,13 @@ use crate::decompress::{decode_content_encoding, ACCEPT_ENCODING};
 use crate::error::{NetError, Result};
 use crate::privacy::{PrivacyPolicy, PrivacyStats};
 use crate::profile::{
-    RuntimeProfile, COMPAT_ACCEPT, COMPAT_ACCEPT_LANGUAGE, COMPAT_SEC_CH_UA,
+    ResourceKind, RuntimeProfile, COMPAT_ACCEPT_LANGUAGE, COMPAT_SEC_CH_UA,
     COMPAT_SEC_CH_UA_PLATFORM,
 };
+use crate::proxy::{self, ProxyConfig};
+use crate::rate_limit::{RateLimiter, SharedRateLimiter};
 use crate::tls;
-use crate::url::{encode_form, percent_decode_bytes, Url};
+use crate::url::{encode_form, percent_decode_bytes, same_site, Url};
 
 #[derive(Debug, Clone)]
 pub struct Response {
@@ -58,6 +60,7 @@ struct ConnKey {
     tls: bool,
     host: String,
     port: u16,
+    proxy_key: String,
 }
 
 struct PooledConn {
@@ -75,6 +78,7 @@ pub struct HttpClient {
     pub stats: PrivacyStats,
     pool: SharedConnPool,
     dns_cache: SharedDnsCache,
+    rate_limiter: SharedRateLimiter,
     req_buf: String,
     /// Number of TCP/TLS handshakes performed by this client (for tests and diagnostics).
     pub connections_opened: usize,
@@ -82,12 +86,14 @@ pub struct HttpClient {
 
 impl HttpClient {
     pub fn new(policy: PrivacyPolicy) -> Self {
+        let rate_limit_ms = policy.rate_limit_ms;
         Self {
             policy,
             cookies: CookieJar::new(),
             stats: PrivacyStats::default(),
             pool: SharedConnPool::default(),
             dns_cache: Arc::new(Mutex::new(HashMap::new())),
+            rate_limiter: Arc::new(RateLimiter::new(rate_limit_ms)),
             req_buf: String::with_capacity(512),
             connections_opened: 0,
         }
@@ -121,6 +127,36 @@ impl HttpClient {
     /// Clone a handle to this client's shared DNS cache.
     pub fn dns_cache(&self) -> SharedDnsCache {
         Arc::clone(&self.dns_cache)
+    }
+
+    /// Replace this client's per-host rate limiter with a shared limiter across workers.
+    pub fn set_shared_rate_limiter(&mut self, limiter: SharedRateLimiter) {
+        self.rate_limiter = limiter;
+    }
+
+    /// Clone a handle to this client's shared rate limiter.
+    pub fn rate_limiter(&self) -> SharedRateLimiter {
+        Arc::clone(&self.rate_limiter)
+    }
+
+    /// Share a cookie jar (clones of `CookieJar` already alias the same synchronized store).
+    pub fn set_shared_cookie_jar(&mut self, jar: CookieJar) {
+        self.cookies = jar;
+    }
+
+    /// Clone a handle to this client's cookie jar.
+    pub fn cookie_jar(&self) -> CookieJar {
+        self.cookies.clone()
+    }
+
+    /// Configured forward proxy, if any.
+    pub fn proxy(&self) -> Option<&ProxyConfig> {
+        self.policy.proxy.as_ref()
+    }
+
+    /// Set or clear the forward proxy (takes effect on new connections).
+    pub fn set_proxy(&mut self, proxy: Option<ProxyConfig>) {
+        self.policy.proxy = proxy;
     }
 
     pub fn get(&mut self, url: &str) -> Result<Response> {
@@ -169,7 +205,17 @@ impl HttpClient {
         url: &str,
         referer: Option<&str>,
     ) -> Result<Response> {
-        self.fetch_with_referer("GET", url, &[], None, referer, false)
+        self.fetch_subresource_kind(url, referer, ResourceKind::Other)
+    }
+
+    /// Fetch a subresource with resource-specific Accept / Sec-Fetch headers.
+    pub fn fetch_subresource_kind(
+        &mut self,
+        url: &str,
+        referer: Option<&str>,
+        kind: ResourceKind,
+    ) -> Result<Response> {
+        self.fetch_with_referer_kind("GET", url, &[], None, referer, false, kind)
     }
 
     pub fn fetch_with_referer(
@@ -180,6 +226,33 @@ impl HttpClient {
         body: Option<&[u8]>,
         initial_referer: Option<&str>,
         is_top_level_nav: bool,
+    ) -> Result<Response> {
+        let kind = if is_top_level_nav {
+            ResourceKind::Document
+        } else {
+            ResourceKind::Other
+        };
+        self.fetch_with_referer_kind(
+            method,
+            raw_url,
+            extra_headers,
+            body,
+            initial_referer,
+            is_top_level_nav,
+            kind,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn fetch_with_referer_kind(
+        &mut self,
+        method: &str,
+        raw_url: &str,
+        extra_headers: &[(String, String)],
+        body: Option<&[u8]>,
+        initial_referer: Option<&str>,
+        is_top_level_nav: bool,
+        resource_kind: ResourceKind,
     ) -> Result<Response> {
         let mut current_method = method.to_ascii_uppercase();
         let mut current_body: Option<Vec<u8>> = body.map(|b| b.to_vec());
@@ -253,6 +326,9 @@ impl HttpClient {
                 }
             });
 
+            // Pace requests per host and share Retry-After / adaptive throttling across workers.
+            self.rate_limiter.acquire(&current_url.host);
+
             let resp = self.send_http_once(
                 &current_method,
                 &current_url,
@@ -262,7 +338,14 @@ impl HttpClient {
                 cookie_header.as_deref(),
                 referer_header.as_deref(),
                 is_top_level_nav,
+                resource_kind,
+                referer_url.as_ref().map(|r| r.host.as_str()),
             )?;
+            self.rate_limiter.observe_response(
+                &current_url.host,
+                resp.status,
+                resp.header("retry-after"),
+            );
 
             // Store cookies respecting third-party blocking.
             for (k, v) in &resp.headers {
@@ -486,45 +569,71 @@ impl HttpClient {
         cookie_header: Option<&str>,
         referer_header: Option<&str>,
         is_top_level_nav: bool,
+        resource_kind: ResourceKind,
+        referer_host: Option<&str>,
     ) -> Result<RawResponse> {
         let timeout = Duration::from_secs(self.policy.timeout_secs.max(1));
         let key = ConnKey {
             tls: is_tls,
             host: url.host.clone(),
             port: url.effective_port(),
+            proxy_key: self
+                .policy
+                .proxy
+                .as_ref()
+                .map(|p| p.pool_key())
+                .unwrap_or_default(),
         };
 
         use std::fmt::Write as _;
         let mut req = std::mem::take(&mut self.req_buf);
         req.clear();
         let browser_headers = !matches!(self.policy.profile, RuntimeProfile::Privacy);
+        let extra_accept = extra_headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("accept"))
+            .map(|(_, v)| v.as_str());
+        let accept = extra_accept.unwrap_or_else(|| resource_kind.accept_for(self.policy.profile));
+        let sec_fetch_site = match referer_host {
+            None => "none",
+            Some(rh) if rh.eq_ignore_ascii_case(&url.host) => "same-origin",
+            Some(rh) if same_site(&url.host, rh) => "same-site",
+            Some(_) => "cross-site",
+        };
         if browser_headers {
             let _ = write!(
                 req,
-                "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: {}\r\nAccept-Language: {}\r\nAccept-Encoding: {}\r\nConnection: keep-alive\r\nsec-ch-ua: {}\r\nsec-ch-ua-mobile: ?0\r\nsec-ch-ua-platform: {}\r\nUpgrade-Insecure-Requests: 1\r\n",
+                "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: {}\r\nAccept-Language: {}\r\nAccept-Encoding: {}\r\nConnection: keep-alive\r\nsec-ch-ua: {}\r\nsec-ch-ua-mobile: ?0\r\nsec-ch-ua-platform: {}\r\n",
                 method,
                 url.request_target(),
                 url.host_header(),
                 sanitize_header_value(&self.policy.user_agent),
-                COMPAT_ACCEPT,
+                accept,
                 COMPAT_ACCEPT_LANGUAGE,
                 ACCEPT_ENCODING,
                 COMPAT_SEC_CH_UA,
                 COMPAT_SEC_CH_UA_PLATFORM,
             );
-            if is_top_level_nav {
-                req.push_str("Sec-Fetch-Site: none\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\n");
+            if is_top_level_nav && resource_kind == ResourceKind::Document {
+                req.push_str("Upgrade-Insecure-Requests: 1\r\nSec-Fetch-Site: none\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\n");
             } else {
-                req.push_str("Sec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: no-cors\r\nSec-Fetch-Dest: empty\r\n");
+                let _ = write!(
+                    req,
+                    "Sec-Fetch-Site: {}\r\nSec-Fetch-Mode: {}\r\nSec-Fetch-Dest: {}\r\n",
+                    sec_fetch_site,
+                    resource_kind.sec_fetch_mode(),
+                    resource_kind.sec_fetch_dest(),
+                );
             }
         } else {
             let _ = write!(
                 req,
-                "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: text/html,application/xhtml+xml,text/css,text/plain,*/*;q=0.5\r\nAccept-Encoding: {}\r\nConnection: keep-alive\r\n",
+                "{} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: {}\r\nAccept-Encoding: {}\r\nConnection: keep-alive\r\n",
                 method,
                 url.request_target(),
                 url.host_header(),
                 sanitize_header_value(&self.policy.user_agent),
+                accept,
                 ACCEPT_ENCODING,
             );
         }
@@ -542,7 +651,7 @@ impl HttpClient {
             let lk = k.to_ascii_lowercase();
             if matches!(
                 lk.as_str(),
-                "host" | "connection" | "accept-encoding" | "user-agent" | "cookie" | "referer"
+                "host" | "connection" | "accept-encoding" | "accept" | "user-agent" | "cookie" | "referer"
             ) {
                 continue;
             }
@@ -642,55 +751,59 @@ impl HttpClient {
         timeout: Duration,
         key: &ConnKey,
     ) -> Result<PooledConn> {
-        let addr_str = url.connect_addr();
-        let cached = self
-            .dns_cache
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&addr_str).cloned());
-        let addrs = if let Some(cached) = cached {
-            cached
+        let stream = if let Some(proxy_cfg) = self.policy.proxy.as_ref() {
+            proxy::connect_tunnel(proxy_cfg, &url.host, url.effective_port(), timeout)?
         } else {
-            let resolved: Vec<SocketAddr> = addr_str
-                .to_socket_addrs()
-                .map_err(|e| {
-                    NetError::Io(io::Error::new(
-                        e.kind(),
-                        format!("DNS resolve '{}': {}", addr_str, e),
-                    ))
-                })?
-                .collect();
-            if resolved.is_empty() {
-                return Err(NetError::Io(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("no addresses resolved for '{}'", addr_str),
-                )));
-            }
-            if let Ok(mut cache) = self.dns_cache.lock() {
-                if cache.len() >= MAX_DNS_CACHE_ENTRIES {
-                    cache.clear();
+            let addr_str = url.connect_addr();
+            let cached = self
+                .dns_cache
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&addr_str).cloned());
+            let addrs = if let Some(cached) = cached {
+                cached
+            } else {
+                let resolved: Vec<SocketAddr> = addr_str
+                    .to_socket_addrs()
+                    .map_err(|e| {
+                        NetError::Io(io::Error::new(
+                            e.kind(),
+                            format!("DNS resolve '{}': {}", addr_str, e),
+                        ))
+                    })?
+                    .collect();
+                if resolved.is_empty() {
+                    return Err(NetError::Io(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        format!("no addresses resolved for '{}'", addr_str),
+                    )));
                 }
-                cache.insert(addr_str.clone(), resolved.clone());
-            }
-            resolved
-        };
+                if let Ok(mut cache) = self.dns_cache.lock() {
+                    if cache.len() >= MAX_DNS_CACHE_ENTRIES {
+                        cache.clear();
+                    }
+                    cache.insert(addr_str.clone(), resolved.clone());
+                }
+                resolved
+            };
 
-        let mut last_err = None;
-        let mut connected = None;
-        for addr in addrs {
-            match TcpStream::connect_timeout(&addr, timeout) {
-                Ok(s) => {
-                    connected = Some(s);
-                    break;
+            let mut last_err = None;
+            let mut connected = None;
+            for addr in addrs {
+                match TcpStream::connect_timeout(&addr, timeout) {
+                    Ok(s) => {
+                        connected = Some(s);
+                        break;
+                    }
+                    Err(e) => last_err = Some(e),
                 }
-                Err(e) => last_err = Some(e),
             }
-        }
-        let stream = connected.ok_or_else(|| {
-            NetError::Io(last_err.unwrap_or_else(|| {
-                io::Error::new(io::ErrorKind::ConnectionRefused, "connection failed")
-            }))
-        })?;
+            connected.ok_or_else(|| {
+                NetError::Io(last_err.unwrap_or_else(|| {
+                    io::Error::new(io::ErrorKind::ConnectionRefused, "connection failed")
+                }))
+            })?
+        };
         stream.set_read_timeout(Some(timeout))?;
         stream.set_write_timeout(Some(timeout))?;
         let _ = stream.set_nodelay(true);

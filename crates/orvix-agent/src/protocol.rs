@@ -946,6 +946,9 @@ fn handle_http_connection(
                 let policy = session.client.policy.clone();
                 let base_dns = session.client.dns_cache();
                 let base_pool = session.client.conn_pool();
+                let base_cookies = session.cookie_jar();
+                let base_rate = session.rate_limiter();
+                let base_cookie_jar_path = session.cookie_jar_path().map(ToString::to_string);
                 let shared_css = BrowserSession::new_shared_stylesheet_cache();
                 let base_cfg = SessionConfig {
                     profile: policy.profile,
@@ -964,6 +967,9 @@ fn handle_http_connection(
                     keep_history: false,
                     build_snapshot_on_nav: true,
                     enable_js: false,
+                    proxy: policy.proxy.clone(),
+                    rate_limit_ms: policy.rate_limit_ms,
+                    cookie_jar_path: base_cookie_jar_path,
                     ..SessionConfig::for_profile(policy.profile)
                 };
                 let next_idx = AtomicUsize::new(0);
@@ -975,6 +981,8 @@ fn handle_http_connection(
                         let cfg = base_cfg.clone();
                         let dns = std::sync::Arc::clone(&base_dns);
                         let pool = base_pool.clone();
+                        let cookies = base_cookies.clone();
+                        let rate = std::sync::Arc::clone(&base_rate);
                         let css = std::sync::Arc::clone(&shared_css);
                         let next_idx = &next_idx;
                         let out_slots = &out_slots;
@@ -982,6 +990,8 @@ fn handle_http_connection(
                             let mut w = BrowserSession::new(cfg);
                             w.set_shared_caches(dns, css);
                             w.set_shared_conn_pool(pool);
+                            w.set_shared_cookie_jar(cookies);
+                            w.set_shared_rate_limiter(rate);
                             loop {
                                 let idx = next_idx.fetch_add(1, Ordering::Relaxed);
                                 if idx >= urls_ref.len() {

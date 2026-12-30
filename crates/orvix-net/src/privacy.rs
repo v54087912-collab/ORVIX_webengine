@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 use crate::error::{NetError, Result};
 use crate::profile::{RuntimeProfile, COMPAT_USER_AGENT, PRIVACY_USER_AGENT};
+use crate::proxy::ProxyConfig;
 use crate::url::Url;
 
 fn builtin_tracker_set() -> &'static HashSet<&'static str> {
@@ -221,6 +222,11 @@ pub struct PrivacyPolicy {
     pub timeout_secs: u64,
     pub user_agent: String,
     pub custom_blocked_domains: Vec<String>,
+    /// Optional forward proxy (`http://` CONNECT or `socks5://`).
+    pub proxy: Option<ProxyConfig>,
+    /// Minimum delay between requests to the same host (0 disables fixed pacing;
+    /// Retry-After / 429 adaptive penalties still apply).
+    pub rate_limit_ms: u64,
 }
 
 impl Default for PrivacyPolicy {
@@ -247,6 +253,8 @@ impl PrivacyPolicy {
                 timeout_secs: 15,
                 user_agent: PRIVACY_USER_AGENT.to_string(),
                 custom_blocked_domains: Vec::new(),
+                proxy: None,
+                rate_limit_ms: 0,
             },
             RuntimeProfile::Compat => Self {
                 profile,
@@ -262,6 +270,8 @@ impl PrivacyPolicy {
                 timeout_secs: 15,
                 user_agent: COMPAT_USER_AGENT.to_string(),
                 custom_blocked_domains: Vec::new(),
+                proxy: None,
+                rate_limit_ms: 0,
             },
             RuntimeProfile::Ai => Self {
                 profile,
@@ -277,6 +287,8 @@ impl PrivacyPolicy {
                 timeout_secs: 15,
                 user_agent: COMPAT_USER_AGENT.to_string(),
                 custom_blocked_domains: Vec::new(),
+                proxy: None,
+                rate_limit_ms: 0,
             },
         }
     }

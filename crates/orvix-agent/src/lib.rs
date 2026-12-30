@@ -20,7 +20,10 @@ pub use session::{
     DEFAULT_JS_TIMEOUT_MS,
 };
 pub use orvix_dom::SearchResult;
-pub use orvix_net::{RuntimeProfile, SharedConnPool, SharedDnsCache};
+pub use orvix_net::{
+    CookieJar, ProxyConfig, ProxyKind, RateLimiter, ResourceKind, RuntimeProfile, SharedConnPool,
+    SharedDnsCache, SharedRateLimiter,
+};
 
 #[cfg(test)]
 mod tests;

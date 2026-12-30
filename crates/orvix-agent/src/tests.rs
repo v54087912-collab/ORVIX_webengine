@@ -1475,7 +1475,7 @@ fn cookie_jar_persistence_through_session_config() {
         cookie_jar_path: Some(path.clone()),
         ..SessionConfig::for_profile(RuntimeProfile::Compat)
     };
-    let mut session = BrowserSession::new(cfg);
+    let session = BrowserSession::new(cfg);
     let url = orvix_net::Url::parse("https://example.org/").unwrap();
     let header = session
         .client
@@ -1484,4 +1484,38 @@ fn cookie_jar_persistence_through_session_config() {
         .unwrap_or_default();
     assert!(header.contains("session=persisted"), "header={header}");
     let _ = fs::remove_file(&path);
+}
+
+#[test]
+fn session_propagates_proxy_rate_limit_and_shared_jar() {
+    let proxy = orvix_net::ProxyConfig::parse("http://127.0.0.1:3128").unwrap();
+    let cfg = SessionConfig {
+        proxy: Some(proxy.clone()),
+        rate_limit_ms: 150,
+        ..SessionConfig::for_profile(RuntimeProfile::Compat)
+    };
+    let mut a = BrowserSession::new(cfg.clone());
+    let mut b = BrowserSession::new(cfg);
+
+    assert_eq!(a.client.policy.proxy.as_ref(), Some(&proxy));
+    assert_eq!(a.client.policy.rate_limit_ms, 150);
+    assert_eq!(a.client.proxy(), Some(&proxy));
+
+    // Cookie jars are shared explicitly across sessions, and rate limiter clones alias the same instance.
+    let jar = orvix_net::CookieJar::new();
+    let url = orvix_net::Url::parse("https://example.org/").unwrap();
+    jar.set_cookie_at("shared=yes", &url, "example.org", true, 1_700_000_000);
+    a.set_shared_cookie_jar(jar.clone());
+    b.set_shared_cookie_jar(jar);
+    let header = b
+        .client
+        .cookies
+        .cookie_header_for_at(&url, "example.org", true, true, 1_700_000_000)
+        .unwrap();
+    assert!(header.contains("shared=yes"), "header={header}");
+
+    let shared_rate = a.rate_limiter();
+    b.set_shared_rate_limiter(shared_rate.clone());
+    assert!(std::sync::Arc::ptr_eq(&shared_rate, &b.rate_limiter()));
+    assert_eq!(shared_rate.min_interval().as_millis(), 150);
 }

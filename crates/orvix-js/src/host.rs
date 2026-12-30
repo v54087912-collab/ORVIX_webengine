@@ -8,7 +8,7 @@ use orvix_dom::{
     apply_styles_subtree, apply_styles_with_compiled, CompiledStylesheet, ComputedStyle, Document,
     NodeId, NodeKind,
 };
-use orvix_net::{HttpClient, NetError, Url};
+use orvix_net::{HttpClient, NetError, ResourceKind, Url};
 
 use crate::ffi::{
     bw_get_context_opaque, bw_new_array, bw_new_bool, bw_new_c_function_magic, bw_new_float64,
@@ -965,7 +965,7 @@ extern "C" fn native_dispatch(
                 }
 
                 let client = &mut *state.client;
-                let result = client.fetch_with_referer(
+                let result = client.fetch_with_referer_kind(
                     &method,
                     &resolved,
                     &headers,
@@ -976,6 +976,7 @@ extern "C" fn native_dispatch(
                         Some(state.base_url.as_str())
                     },
                     false,
+                    ResourceKind::Fetch,
                 );
 
                 match result {
